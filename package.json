@@ -1,0 +1,15 @@
+{
+  "name": "github-accel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GitHub 加速镜像导航与可用性监测",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test test/mirror-types.test.js test/report-approval.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

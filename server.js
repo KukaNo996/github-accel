@@ -1,0 +1,586 @@
+'use strict';
+
+/**
+ * GitHub 加速站 —— 单端口 HTTP 服务
+ * 静态页面 + 监测 API + 按需测速
+ */
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { URL } = require('url');
+
+const config = require('./lib/config');
+const engine = require('./lib/engine');
+const repo = require('./lib/repo');
+const webproxy = require('./lib/webproxy');
+const trending = require('./lib/trending');
+const statusLib = require('./lib/status');
+const reports = require('./lib/reports');
+const subscriptions = require('./lib/subscriptions');
+const netcheck = require('./lib/netcheck');
+const { checkSpeed } = require('./lib/checks');
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+/* 简单限流：按 IP 记录测速请求 */
+const speedHits = new Map();
+function allowSpeed(ip) {
+  const now = Date.now();
+  const rec = speedHits.get(ip) || { count: 0, reset: now + 60_000 };
+  if (now > rec.reset) {
+    rec.count = 0;
+    rec.reset = now + 60_000;
+  }
+  rec.count += 1;
+  speedHits.set(ip, rec);
+  if (speedHits.size > 2000) speedHits.clear();
+  return rec.count <= 12;
+}
+
+/* 网页代理限流：每分钟 40 次 */
+const webHits = new Map();
+function allowWeb(ip) {
+  const now = Date.now();
+  const rec = webHits.get(ip) || { count: 0, reset: now + 60_000 };
+  if (now > rec.reset) {
+    rec.count = 0;
+    rec.reset = now + 60_000;
+  }
+  rec.count += 1;
+  webHits.set(ip, rec);
+  if (webHits.size > 2000) webHits.clear();
+  return rec.count <= 40;
+}
+
+function sendJson(res, code, obj, cache = 'no-store') {
+  const body = Buffer.from(JSON.stringify(obj), 'utf8');
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': body.length,
+    'Cache-Control': cache,
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(body);
+}
+
+function sendFile(res, filePath, isHead) {
+  fs.stat(filePath, (err, st) => {
+    if (err || !st.isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not Found');
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const isHtml = ext === '.html';
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': st.size,
+      'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (isHead) return res.end();
+    fs.createReadStream(filePath).pipe(res);
+  });
+}
+
+function clientIp(req) {
+  const xf = req.headers['x-forwarded-for'];
+  return (Array.isArray(xf) ? xf[0] : String(xf || '').split(',')[0]).trim() || req.socket.remoteAddress || 'unknown';
+}
+
+function readBody(req, limit = 4096) {
+  return new Promise((resolve) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        req.destroy();
+        resolve('');
+      } else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', () => resolve(''));
+  });
+}
+
+async function handleApi(req, res, url) {
+  const route = url.pathname;
+
+  if (route === '/api/public/catalog.json' || route === '/catalog.json') {
+    const snap = engine.snapshot();
+    const items = (snap.hosts || []).map((h) => ({
+      host: h.host,
+      name: h.name,
+      base: h.baseUrl,
+      kind: h.kind,
+      status: h.status,
+      capabilities: { file: h.status !== 'removed' && (h.kind === 'download' || h.kind === 'both'), web: Boolean(h.webOk) },
+      latencyMs: h.latencyMs || null,
+      speedBps: h.speedBps || null,
+      checks: h.checks || 0,
+      okRate: h.checks ? Math.round((h.okChecks / h.checks) * 1000) / 1000 : null,
+      lastCheckedAt: h.lastCheckedAt,
+      removedAt: h.removedAt || null,
+      removedReason: h.removedReason || null,
+    }));
+
+    const payload = {
+      schemaVersion: 1,
+      // 用「数据生成时刻」而不是当前时刻：否则每次请求内容都不同，ETag/缓存全部失效
+      generatedAt: snap.updatedAt || snap.serverTime,
+      round: snap.round,
+      thresholds: {
+        minSpeedBps: snap.thresholds.minSpeedBps,
+        fastSpeedBps: snap.thresholds.fastSpeedBps,
+        maxLatencyMs: snap.thresholds.maxLatencyMs,
+      },
+      counts: {
+        total: items.length,
+        active: items.filter((i) => i.status !== 'removed').length,
+        healthy: items.filter((i) => i.status === 'fast' || i.status === 'ok').length,
+      },
+      items,
+    };
+
+    const body = JSON.stringify(payload);
+    const etag =
+      'W/"cat-' + snap.round + '-' + crypto.createHash('sha1').update(body).digest('hex').slice(0, 16) + '"';
+    const head = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=60',
+      'Access-Control-Allow-Origin': '*',
+      ETag: etag,
+    };
+
+    const normTag = (v) => String(v || '').trim().replace(/^W\//i, '').replace(/^"|"$/g, '');
+    const inm = String(req.headers['if-none-match'] || '');
+    if (inm && normTag(inm) === normTag(etag)) {
+      res.writeHead(304, head);
+      return res.end();
+    }
+    res.writeHead(200, head);
+    return res.end(body);
+  }
+
+  if (route === '/api/state' && req.method === 'GET') {
+    return sendJson(res, 200, engine.snapshot());
+  }
+
+  if (route === '/api/health' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      ok: true,
+      uptimeSec: Math.round(process.uptime()),
+      round: engine.state.round,
+      hosts: engine.state.hosts.length,
+    });
+  }
+
+  if (route === '/api/refresh' && req.method === 'POST') {
+    const r = engine.manualRefresh();
+    return sendJson(res, r.started ? 202 : 429, r);
+  }
+
+  if (route === '/api/speed' && req.method === 'GET') {
+    const host = String(url.searchParams.get('host') || '').toLowerCase();
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) {
+      return sendJson(res, 400, { ok: false, error: 'invalid host' });
+    }
+    if (!allowSpeed(clientIp(req))) {
+      return sendJson(res, 429, { ok: false, error: '请求过于频繁，请稍后再试' });
+    }
+    const item = engine.state.hosts.find((h) => h.host === host);
+    if (!item) return sendJson(res, 404, { ok: false, error: '镜像不在目录中' });
+
+    const t0 = Date.now();
+    const r = await checkSpeed(item.baseUrl);
+    return sendJson(res, 200, {
+      ok: r.ok,
+      host,
+      speedBps: r.speedBps,
+      sampleBytes: r.bytes,
+      elapsedMs: Date.now() - t0,
+      error: r.error || '',
+    });
+  }
+
+  if (route === '/api/history' && req.method === 'GET') {
+    const host = String(url.searchParams.get('host') || '').toLowerCase();
+    const limit = Math.min(Number(url.searchParams.get('limit') || 40), 200);
+    const items = engine.state.logs.filter((l) => !host || l.host === host).slice(0, limit);
+    return sendJson(res, 200, { host, items });
+  }
+
+  // 仓库浏览代理
+  if (route === '/api/repo' && req.method === 'GET') {
+    const info = repo.parseRepo(url.searchParams.get('repo'));
+    if (!info) return sendJson(res, 400, { ok: false, error: '请输入 作者/仓库名' });
+    try {
+      const meta = await repo.getRepoMeta(info.full);
+      const tree = await repo.getTree(info.full, meta.branch);
+      return sendJson(res, 200, { ok: true, meta, tree }, 'public, max-age=120');
+    } catch (e) {
+      return sendJson(res, 502, { ok: false, error: e.message || '仓库读取失败' });
+    }
+  }
+
+  if (route === '/api/releases' && req.method === 'GET') {
+    const info = repo.parseRepo(url.searchParams.get('repo'));
+    if (!info) return sendJson(res, 400, { ok: false, error: '请输入 作者/仓库名' });
+    try {
+      const items = await repo.getReleases(info.full, 8);
+      return sendJson(res, 200, { ok: true, repo: info.full, items }, 'public, max-age=120');
+    } catch (e) {
+      return sendJson(res, 502, { ok: false, error: e.message || 'Releases 获取失败' });
+    }
+  }
+
+  if (route === '/api/repo/file' && req.method === 'GET') {
+    const info = repo.parseRepo(url.searchParams.get('repo'));
+    const path = String(url.searchParams.get('path') || '');
+    const branch = String(url.searchParams.get('branch') || '');
+    if (!info || !path) return sendJson(res, 400, { ok: false, error: '参数不完整' });
+    try {
+      const data = await repo.getFile(info.full, branch || 'main', path);
+      return sendJson(res, 200, { ok: true, path, data }, 'public, max-age=120');
+    } catch (e) {
+      return sendJson(res, 502, { ok: false, error: e.message || '文件读取失败' });
+    }
+  }
+
+  if (route === '/api/status' && req.method === 'GET') {
+    const snap = engine.snapshot();
+    const now = Date.now();
+    const interval = (snap.checkIntervalMin || 10) * 60000;
+    const lastRound = snap.updatedAt ? new Date(snap.updatedAt).getTime() : 0;
+    const age = lastRound ? now - lastRound : Infinity;
+    const tr = trending.status();
+
+    // 时间范围：24 小时 / 7 天 / 30 天
+    const range = ['24h', '7d', '30d'].includes(String(url.searchParams.get('range')))
+      ? String(url.searchParams.get('range'))
+      : '24h';
+    const hours = range === '24h' ? 24 : range === '7d' ? 168 : 720;
+    const since = now - hours * 3600 * 1000;
+    const buckets = (snap.uptime || []).filter((b) => new Date(b.h + ':00:00Z').getTime() >= since);
+
+    const step = Math.max(1, Math.ceil(buckets.length / 90));
+    const bars = [];
+    for (let i = 0; i < buckets.length; i += step) {
+      const chunk = buckets.slice(i, i + step);
+      const a = chunk.reduce((s, x) => s + x.a, 0);
+      const k = chunk.reduce((s, x) => s + x.k, 0);
+      bars.push({ t: chunk[0].h, ratio: a ? k / a : 0, samples: chunk.reduce((s, x) => s + x.n, 0) });
+    }
+    const sumA = buckets.reduce((s, x) => s + x.a, 0);
+    const sumK = buckets.reduce((s, x) => s + x.k, 0);
+    const uptimePct = sumA ? Math.round((sumK / sumA) * 1000) / 10 : null;
+
+    // 组件判定与每日归档共用 lib/status.js，避免两处口径不一致
+    const comps = statusLib.computeComponents({
+      snap,
+      trendStatus: tr,
+      uptimeSec: process.uptime(),
+    });
+    const monthly = statusLib.monthly(
+      engine.state,
+      comps,
+      String(url.searchParams.get('m') || '') || undefined
+    );
+    const hourly = statusLib.hourly(
+      engine.state,
+      comps,
+      Number(url.searchParams.get('h') || 24)
+    );
+
+    const down = comps.filter((c) => c.status === 'down').length;
+    const degraded = comps.filter((c) => c.status === 'degraded').length;
+    const overall = down ? 'down' : degraded ? 'degraded' : 'operational';
+
+    return sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        at: snap.serverTime,
+        range,
+        overall,
+        uptimePct,
+        round: snap.round,
+        updatedAt: snap.updatedAt,
+        components: comps,
+        monthly,
+        hourly,
+        bars,
+        history: snap.trend.map((p) => ({ t: p.t, healthy: p.healthy, active: p.active })),
+        events: snap.events.slice(0, 12),
+      },
+      'no-store'
+    );
+  }
+
+  if (route === '/api/trending' && req.method === 'GET') {
+    const force = url.searchParams.get('refresh') === '1';
+    const type = url.searchParams.get('type') === 'all' ? 'all' : 'week';
+    const pageSize = Math.max(1, Math.min(Number(url.searchParams.get('pageSize') || 10), 50));
+    const asked = Math.max(1, Math.min(Number(url.searchParams.get('page') || 1), 1000));
+
+    const r = await trending.get(type, { force });
+    if (!r.ok) return sendJson(res, 502, r, 'no-store');
+
+    const all = (r.data && r.data.items) || [];
+    const total = all.length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(asked, totalPages);
+    const items = all.slice((page - 1) * pageSize, page * pageSize);
+
+    return sendJson(
+      res,
+      200,
+      {
+        ...r,
+        data: {
+          ...r.data,
+          items,
+          paging: { page, pageSize, total, totalPages, hasMore: page < totalPages, hasPrev: page > 1 },
+        },
+      },
+      'no-store'
+    );
+  }
+
+  if (route === '/api/report' && req.method === 'POST') {
+    const raw = await readBody(req);
+    let body = {};
+    try {
+      body = JSON.parse(raw || '{}');
+    } catch {
+      body = {};
+    }
+    const r = await reports.submit({
+      url: body.url,
+      note: body.note,
+      kind: body.kind,
+      ip: clientIp(req),
+      ua: req.headers['user-agent'],
+    });
+    return sendJson(res, r.ok ? 200 : 400, r);
+  }
+
+  if (route === '/api/report-quota' && req.method === 'GET') {
+    const q = reports.quota(clientIp(req), req.headers['user-agent']);
+    return sendJson(res, 200, { ok: true, ...q });
+  }
+
+  if (route === '/api/reports' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, items: reports.list(20), stats: reports.stats() });
+  }
+
+  /* ---------------- 网络检测 ---------------- */
+
+  if (route === '/api/netcheck' && req.method === 'GET') {
+    const xff = req.headers['x-forwarded-for'];
+    const chain = (Array.isArray(xff) ? xff.join(',') : String(xff || ''))
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const ip = chain[0] || req.socket.remoteAddress || 'unknown';
+    const snap = engine.snapshot();
+    const healthy = (snap.hosts || []).filter((h) => h.status === 'fast' || h.status === 'ok');
+    return sendJson(res, 200, {
+      ok: true,
+      ip,
+      chain,
+      ua: req.headers['user-agent'] || '',
+      // 服务端自身对 GitHub 的直连能力，用于区分「站点问题」与「用户网络问题」
+      serverDirect: healthy.some((h) => h.source === 'seed' && h.status === 'fast'),
+      healthyNodes: healthy.length,
+      totalNodes: (snap.hosts || []).filter((h) => h.status !== 'removed').length,
+      stats: netcheck.summary(),
+      at: new Date().toISOString(),
+    });
+  }
+
+  // 检测结果上报：用于统计检测次数、去重人数与直连占比
+  if (route === '/api/netcheck/report' && req.method === 'POST') {
+    const raw = await readBody(req, 2048);
+    let body = {};
+    try {
+      body = JSON.parse(raw || '{}');
+    } catch {
+      body = {};
+    }
+    const level = ['good', 'warn', 'bad'].includes(body.level) ? body.level : 'bad';
+    netcheck.record({
+      ip: clientIp(req),
+      level,
+      okCount: Number(body.okCount) || 0,
+      total: Number(body.total) || 0,
+      avgMs: Number(body.avgMs) || 0,
+    });
+    return sendJson(res, 200, { ok: true, stats: netcheck.summary() });
+  }
+
+  if (route === '/api/netcheck/stats' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, ...netcheck.summary() });
+  }
+
+  /* ---------------- 节点订阅 ---------------- */
+
+  // 订阅输出：外部可直接拉取当前节点库快照
+  if (route === '/api/subscriptions/feed.json' || route === '/subscriptions.json') {
+    const feed = subscriptions.exportFeed(engine.state.hosts);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+      ETag: `"${crypto.createHash('sha1').update(JSON.stringify(feed)).digest('hex')}"`,
+    });
+    return res.end(JSON.stringify(feed));
+  }
+
+  if (route === '/api/subscriptions' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, ...subscriptions.list() });
+  }
+
+  if (route === '/api/subscriptions' && req.method === 'POST') {
+    const raw = await readBody(req, 8192);
+    let body = {};
+    try {
+      body = JSON.parse(raw || '{}');
+    } catch {
+      body = {};
+    }
+    const action = body.action || 'add';
+    if (action === 'add') return sendJson(res, 200, subscriptions.add(body));
+    if (action === 'update') return sendJson(res, 200, subscriptions.update(body.id, body));
+    if (action === 'remove') return sendJson(res, 200, subscriptions.remove(body.id));
+    if (action === 'run') {
+      const r = await subscriptions.runSource(body.id, { force: true });
+      return sendJson(res, 200, r);
+    }
+    return sendJson(res, 400, { ok: false, error: '未知操作' });
+  }
+
+  if (url.pathname === '/web') {
+    const u = url.searchParams.get('u') || '';
+    if (!webproxy.normalizeTarget(u)) {
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><p style="font:14px sans-serif;padding:20px">只支持 github.com 页面地址</p>');
+    }
+    if (!allowWeb(clientIp(req))) {
+      res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><p style="font:14px sans-serif;padding:20px">访问过于频繁，请稍后再试</p>');
+    }
+    try {
+      const page = await webproxy.render(u);
+      if (url.searchParams.get('check')) {
+        return sendJson(res, 200, { ok: true, via: page.via, target: page.target });
+      }
+      const body = Buffer.from(page.html, 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': body.length,
+        'Cache-Control': 'no-store',
+        'X-Frame-Options': 'SAMEORIGIN',
+        // 允许 https 图片/样式/字体（GitHub 静态资源在 github.githubassets.com），
+        // 但仍禁止脚本执行，避免代理页变成 XSS 载体。
+        'Content-Security-Policy':
+          "default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https: data:; font-src https: data:; media-src https:; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+      });
+      return res.end(body);
+    } catch (e) {
+      if (url.searchParams.get('check')) {
+        return sendJson(res, 502, { ok: false, error: e.message || '页面抓取失败' });
+      }
+      res.writeHead(502, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(
+        `<meta charset="utf-8"><div style="font:14px/1.7 -apple-system,sans-serif;padding:24px;color:#e9edf6;background:#0b0e15;min-height:100vh">` +
+          `<b>页面抓取失败</b><br>${String(e.message).replace(/[<>&]/g, '')}<br>` +
+          `<a href="/" target="_top" style="color:#4f8cff">返回加速站</a></div>`
+      );
+    }
+  }
+
+  return sendJson(res, 404, { ok: false, error: 'not found' });
+}
+
+const server = http.createServer((req, res) => {
+  let url;
+  try {
+    url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    res.writeHead(400);
+    return res.end('Bad Request');
+  }
+
+  if (url.pathname.startsWith('/api/') || url.pathname === '/web') {
+    handleApi(req, res, url).catch((e) => {
+      console.error('[api]', e && e.message);
+      if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal error' });
+    });
+    return;
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD' });
+    return res.end('Method Not Allowed');
+  }
+
+  const rel = decodeURIComponent(url.pathname);
+  if (rel === '/' || rel === '') return sendFile(res, path.join(PUBLIC_DIR, 'index.html'), req.method === 'HEAD');
+
+  const target = path.normalize(path.join(PUBLIC_DIR, rel));
+  if (!target.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+
+  fs.stat(target, (err, st) => {
+    if (!err && st.isFile()) return sendFile(res, target, req.method === 'HEAD');
+    // 单页应用兜底
+    return sendFile(res, path.join(PUBLIC_DIR, 'index.html'), req.method === 'HEAD');
+  });
+});
+
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 70_000;
+
+server.listen(config.port, '0.0.0.0', () => {
+  console.log(`[server] listening on 0.0.0.0:${config.port}`);
+  engine.start();
+  trending.restore();
+
+  // 榜单：启动后预热两份缓存，之后按各自 TTL 刷新
+  setTimeout(() => {
+    trending.get('week').catch((e) => console.warn('[trending] 周榜生成失败:', e.message));
+  }, 20_000).unref?.();
+  setTimeout(() => {
+    trending.get('all').catch((e) => console.warn('[trending] 高星榜生成失败:', e.message));
+  }, 40_000).unref?.();
+
+  setInterval(() => {
+    trending.get('week').catch(() => {});
+  }, 2 * 60 * 60 * 1000).unref?.();
+  setInterval(() => {
+    trending.get('all').catch(() => {});
+  }, 12 * 60 * 60 * 1000).unref?.();
+});
+
+process.on('SIGTERM', () => {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000);
+});

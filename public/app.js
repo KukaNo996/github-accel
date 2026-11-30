@@ -1,0 +1,1937 @@
+'use strict';
+
+/* ================= 工具 ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+const esc = (s) =>
+  String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function fmtSpeed(bps) {
+  if (!bps || bps < 1024) return { v: '—', u: '' };
+  if (bps >= 1048576) return { v: (bps / 1048576).toFixed(1), u: 'MB/s' };
+  return { v: Math.round(bps / 1024), u: 'KB/s' };
+}
+function speedText(bps) {
+  const f = fmtSpeed(bps);
+  return f.u ? `${f.v} ${f.u}` : '—';
+}
+function fmtSize(bytes) {
+  if (!bytes) return '0 B';
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+  if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+  return bytes + ' B';
+}
+function relTime(iso) {
+  if (!iso) return '尚未检测';
+  const t = new Date(iso).getTime();
+  if (!t) return '—';
+  const d = Math.max(0, Date.now() - t);
+  if (d < 45e3) return '刚刚';
+  if (d < 36e5) return Math.round(d / 6e4) + ' 分钟前';
+  if (d < 864e5) return Math.round(d / 36e5) + ' 小时前';
+  return Math.round(d / 864e5) + ' 天前';
+}
+const LABEL = { fast: '极速', ok: '可用', slow: '低速', down: '异常', removed: '已剔除', pending: '待检测' };
+
+/* ================= 本机偏好：置顶 + 本机测速 ================= */
+const PIN_KEY = 'gha-pins';
+const PROBE_KEY = 'gha-probe-v1';
+const PROBE_TTL = 30 * 60 * 1000; // 本机实测结果 30 分钟内复用
+
+function readJson(key, fallback) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    return v == null ? fallback : v;
+  } catch {
+    return fallback;
+  }
+}
+function writeJson(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    /* 隐私模式写不进去，忽略 */
+  }
+}
+
+let pins = readJson(PIN_KEY, []);
+let probe = readJson(PROBE_KEY, { at: 0, results: {} });
+
+function isPinned(host) {
+  return pins.includes(host);
+}
+
+function togglePin(host) {
+  pins = isPinned(host) ? pins.filter((x) => x !== host) : [host, ...pins].slice(0, 6);
+  writeJson(PIN_KEY, pins);
+  toast(isPinned(host) ? '已置顶，生成加速链接时会排在前面' : '已取消置顶');
+  renderMirrors();
+  renderTop();
+}
+
+function probeFresh() {
+  return Boolean(probe && probe.at && Date.now() - probe.at <= PROBE_TTL);
+}
+
+function probeOf(host) {
+  if (!probeFresh()) return null;
+  const r = probe.results && probe.results[host];
+  return r && r.ok ? r : null;
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+async function copy(text, okMsg = '已复制') {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0;top:0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    toast(okMsg);
+  } catch {
+    toast('复制失败，请长按手动复制');
+  }
+}
+
+/* ================= 状态 ================= */
+const S = {
+  data: null,
+  filter: 'all',
+  sort: 'speed',
+  query: '',
+  view: 'accel',
+  busy: false,
+};
+
+/* ================= 主题 ================= */
+(function initTheme() {
+  const saved = localStorage.getItem('gha-theme');
+  const theme = saved || 'dark';
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = theme === 'light' ? '#f2f5fa' : '#0a0c11';
+})();
+
+$('#themeBtn').addEventListener('click', () => {
+  const cur = document.documentElement.dataset.theme;
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem('gha-theme', next);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = next === 'light' ? '#f2f5fa' : '#0a0c11';
+});
+
+/* ================= 视图切换 ================= */
+function switchView(view) {
+  S.view = view;
+  $$('.view').forEach((v) => (v.hidden = v.id !== 'view-' + view));
+  $$('.dock-btn, .topnav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  // 网页代理是全屏浏览区域，离开该视图时恢复站点页脚
+  if (view !== 'repo') document.documentElement.classList.remove('web-mode');
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (view === 'rank' && !rankLoaded[rankTab]) {
+    rankLoaded[rankTab] = true;
+    loadRank(rankTab, 1, false);
+  }
+  if (view === 'report') {
+    loadQuota();
+    loadReports();
+  }
+  if (view === 'status') loadStatus();
+  if (view === 'check') loadNcStats();
+}
+
+$$('.dock-btn, .topnav-btn').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+$$('[data-goto]').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.goto)));
+
+/* ================= 数据拉取 ================= */
+let offline = false;
+let retryTimer = null;
+
+function setOffline(on) {
+  if (offline === on) return;
+  offline = on;
+  const bar = $('#offlineBar');
+  if (bar) bar.hidden = !on;
+}
+
+/** 断线后自动重连，不必等下一个 20 秒轮询 */
+function scheduleRetry() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(async () => {
+    retryTimer = null;
+    await loadState(true);
+  }, 4000);
+}
+
+async function loadState(silent) {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    S.data = await res.json();
+    setOffline(false);
+    render();
+  } catch (e) {
+    setOffline(true);
+    scheduleRetry();
+    if (!silent) toast('暂时连不上服务器，正在重试…');
+  }
+}
+
+/* ================= 渲染 ================= */
+function render() {
+  const d = S.data;
+  if (!d) return;
+
+  const st = d.stats;
+  $('#statActive').textContent = st.active;
+  $('#statSpeed').textContent = speedText(st.avgSpeedBps);
+  $('#statLatency').textContent = st.avgLatencyMs ? st.avgLatencyMs + ' ms' : '—';
+  $('#statFast').textContent = st.fast;
+  $('#statRemoved').textContent = st.removed;
+  $('#heroTime').textContent = d.updatedAt ? '更新于 ' + relTime(d.updatedAt) : '首次检测中';
+
+  const running = d.progress && d.progress.running;
+  $('#progressBar').hidden = !running;
+  $('#refreshBtn').classList.toggle('spinning', !!running);
+  $('#liveLabel').innerHTML = running
+    ? '<i class="live-dot"></i><em>检测中…</em>'
+    : '<i class="live-dot"></i><em>镜像实时监测</em>';
+
+  if (running) {
+    $('#heroSub').textContent = `正在检测 ${d.progress.done}/${d.progress.total} 个镜像…`;
+  } else if (st.healthy) {
+    $('#heroSub').textContent = `${st.healthy} 个镜像通过实测校验 · 平均延迟 ${st.avgLatencyMs || '—'} ms`;
+  } else {
+    $('#heroSub').textContent = '等待首次检测结果…';
+  }
+
+  // 页脚已移除：不再渲染运行计数（保留空判断，避免老缓存页面报错）
+  const ct = $('#cloudText');
+  if (ct) ct.textContent = `${st.total} 个镜像在册`;
+
+  renderFilters();
+  renderMirrors();
+  renderTop();
+  renderContrib();
+  renderCrawl(d);
+}
+
+/** 镜像健康矩阵：按状态分行，一格一个镜像，行内按速度排序 */
+const CONTRIB_ROWS = [
+  { key: 'fast', label: '极速' },
+  { key: 'ok', label: '可用' },
+  { key: 'slow', label: '低速' },
+  { key: 'down', label: '异常' },
+  { key: 'pending', label: '待检测' },
+  { key: 'removed', label: '已剔除' },
+];
+
+function renderContrib() {
+  const el = $('#contrib');
+  if (!el || !S.data) return;
+
+  const hosts = S.data.hosts.slice();
+  const byStatus = new Map();
+  for (const h of hosts) {
+    if (!byStatus.has(h.status)) byStatus.set(h.status, []);
+    byStatus.get(h.status).push(h);
+  }
+
+  const healthy = hosts.filter((h) => h.status === 'fast' || h.status === 'ok').length;
+  const sum = $('#contribSum');
+  if (sum) sum.textContent = `${healthy} / ${hosts.length} 健康`;
+
+  el.innerHTML = CONTRIB_ROWS.map((row) => {
+    const list = (byStatus.get(row.key) || []).sort((a, b) => (b.speedBps || 0) - (a.speedBps || 0));
+    if (!list.length) return '';
+    const cells = list
+      .map(
+        (h) =>
+          `<button type="button" class="cell" data-s="${h.status}" data-host="${esc(h.host)}" aria-label="${esc(
+            h.host
+          )} ${row.label}"></button>`
+      )
+      .join('');
+    return `<div class="crow">
+        <span class="crow-label"><i data-s="${row.key}"></i>${row.label}</span>
+        <span class="crow-cells">${cells}</span>
+        <span class="crow-num">${list.length}</span>
+      </div>`;
+  }).join('');
+}
+
+/** 点按方格 → 下方说明行显示该镜像当前状态 */
+function bindContrib() {
+  const el = $('#contrib');
+  const cap = $('#contribCap');
+  if (!el || !cap || el.dataset.bound) return;
+  el.dataset.bound = '1';
+
+  const show = (cell) => {
+    const host = cell && cell.dataset.host;
+    if (!host || !S.data) return;
+    const h = S.data.hosts.find((x) => x.host === host);
+    if (!h) return;
+    const sp = speedText(h.speedBps);
+    const parts = [esc(h.host), LABEL[h.status] || h.status];
+    if (h.status !== 'removed' && h.speedBps) parts.push(`${sp.v} ${sp.u}`);
+    if (h.latencyMs) parts.push(`${h.latencyMs} ms`);
+    if (h.status === 'removed') parts.push(h.removedReason || '已从目录移除');
+    else if (h.lastCheckedAt) parts.push(relTime(h.lastCheckedAt) + '检测');
+    cap.innerHTML = parts.join(' · ');
+    cap.classList.add('on');
+  };
+
+  el.addEventListener('click', (e) => {
+    const cell = e.target.closest('.cell');
+    if (cell) show(cell);
+  });
+  el.addEventListener('pointerover', (e) => {
+    const cell = e.target.closest('.cell');
+    if (cell) show(cell);
+  });
+  el.addEventListener('pointerleave', () => {
+    cap.classList.remove('on');
+    cap.textContent = '一格代表一个镜像，点按查看当前状态';
+  });
+}
+
+function activeHosts() {
+  if (!S.data) return [];
+  return S.data.hosts.filter((h) => h.status !== 'removed' && h.status !== 'pending');
+}
+
+function renderTop() {
+  const list = activeHosts()
+    .filter((h) => (h.kind === 'download' || h.kind === 'both') && (h.status === 'fast' || h.status === 'ok'))
+    .sort((a, b) => (b.speedBps || 0) - (a.speedBps || 0))
+    .slice(0, 6);
+
+  const el = $('#topMirrors');
+  if (!list.length) {
+    el.innerHTML = `<div class="skel"></div><div class="skel"></div><div class="skel"></div>`;
+    return;
+  }
+
+  el.innerHTML = list
+    .map(
+      (h, i) => `
+    <div class="top-item" style="animation-delay:${i * 40}ms">
+      <span class="rank">${i + 1}</span>
+      <div class="t-main">
+        <div class="t-name"><span class="dot" data-s="${h.status}"></span><span class="t-host">${esc(h.host)}</span></div>
+        <div class="t-meta">${h.latencyMs} ms · 成功率 ${rate(h)}%</div>
+      </div>
+      <span class="t-speed">${speedText(h.speedBps)}</span>
+      <button class="mini-btn" data-copy-prefix="${esc(h.baseUrl)}">复制</button>
+    </div>`
+    )
+    .join('');
+
+  $$('[data-copy-prefix]', el).forEach((b) =>
+    b.addEventListener('click', () => copy(b.dataset.copyPrefix, '已复制加速前缀'))
+  );
+}
+
+function rate(h) {
+  if (!h.checks) return 0;
+  return Math.round((h.okChecks / h.checks) * 100);
+}
+
+function renderFilters() {
+  const hosts = S.data.hosts;
+  const active = hosts.filter((h) => h.status !== 'removed');
+  const counts = {
+    all: active.length,
+    healthy: active.filter((h) => h.status === 'fast' || h.status === 'ok').length,
+    fast: active.filter((h) => h.status === 'fast').length,
+    web: active.filter((h) => h.webOk).length,
+    down: active.filter((h) => h.status === 'down' || h.status === 'slow').length,
+    removed: hosts.filter((h) => h.status === 'removed').length,
+  };
+  $$('#filters .filter').forEach((f) => {
+    const c = f.querySelector('span');
+    if (c) c.textContent = counts[f.dataset.filter] ?? 0;
+  });
+}
+
+function filteredHosts() {
+  let list = S.data.hosts.slice();
+  const f = S.filter;
+  if (f === 'removed') list = list.filter((h) => h.status === 'removed');
+  else {
+    list = list.filter((h) => h.status !== 'removed');
+    if (f === 'healthy') list = list.filter((h) => h.status === 'fast' || h.status === 'ok');
+    if (f === 'fast') list = list.filter((h) => h.status === 'fast');
+    if (f === 'web') list = list.filter((h) => h.webOk || h.kind === 'portal');
+    if (f === 'down') list = list.filter((h) => h.status === 'down' || h.status === 'slow');
+  }
+  if (S.query) list = list.filter((h) => h.host.includes(S.query) || (h.name || '').toLowerCase().includes(S.query));
+
+  const sorters = {
+    local: (a, b) => {
+      const pa = probeOf(a.host);
+      const pb = probeOf(b.host);
+      return (pb ? pb.bps || 0 : -1) - (pa ? pa.bps || 0 : -1) || (a.latencyMs || 9e9) - (b.latencyMs || 9e9);
+    },
+    speed: (a, b) => (b.speedBps || 0) - (a.speedBps || 0),
+    latency: (a, b) => (a.latencyMs || 9e9) - (b.latencyMs || 9e9),
+    recent: (a, b) => new Date(b.lastCheckedAt || 0) - new Date(a.lastCheckedAt || 0),
+  };
+  const sorter = sorters[S.sort] || sorters.speed;
+  return list.sort((a, b) => (isPinned(b.host) ? 1 : 0) - (isPinned(a.host) ? 1 : 0) || sorter(a, b));
+}
+
+function maxSpeed() {
+  const m = Math.max(...S.data.hosts.map((h) => h.speedBps || 0), 1);
+  return Math.max(m, 2 * 1048576);
+}
+
+function renderMirrors() {
+  const list = filteredHosts();
+  const el = $('#mirrorList');
+  $('#listEmpty').hidden = list.length > 0;
+
+  if (!list.length) {
+    el.innerHTML = '';
+    return;
+  }
+
+  const top = maxSpeed();
+
+  el.innerHTML = list
+    .map((h, i) => {
+      const sp = fmtSpeed(h.speedBps);
+      const pct = Math.max(2, Math.min(100, ((h.speedBps || 0) / top) * 100));
+      const removed = h.status === 'removed';
+      return `
+      <article class="mirror" data-host="${esc(h.host)}" data-status="${h.status}" style="animation-delay:${Math.min(i * 30, 240)}ms">
+        <div class="m-head">
+          <span class="dot" data-s="${h.status}"></span>
+          <h3>${esc(h.host)}</h3>
+          <button class="pin-btn${isPinned(h.host) ? ' on' : ''}" data-act="pin" title="${isPinned(h.host) ? '取消置顶' : '置顶'}" aria-label="置顶">★</button>
+          ${h.webOk ? '<span class="pill" data-s="web">网页</span>' : ''}
+          ${h.kind === 'portal' ? '<span class="pill" data-s="portal">工具站</span>' : ''}
+          <span class="pill" data-s="${h.status}">${LABEL[h.status] || h.status}</span>
+        </div>
+        <div class="m-metrics">
+          <div class="metric"><b>${removed ? '—' : sp.v}</b><span>${removed ? '' : sp.u}</span></div>
+          <div class="metric"><b>${h.latencyMs || '—'}</b><span>ms</span></div>
+          <div class="metric"><b>${h.checks ? rate(h) : '—'}${h.checks ? '<i class="pct">%</i>' : ''}</b><span>成功率</span></div>
+        </div>
+        <div class="bar"><i data-s="${h.status}" style="width:${removed ? 100 : pct}%"></i></div>
+        ${
+          (() => {
+            const lp = probeOf(h.host);
+            if (!lp) return '';
+            return `<div class="m-local"><span>本机实测</span><b>${speedText(lp.bps || 0)}</b><span>·</span><b>${lp.ttfb} ms</b></div>`;
+          })()
+        }
+        <div class="m-foot">
+          <span class="m-time">${removed ? esc(h.removedReason || '已剔除') : '检测于 ' + relTime(h.lastCheckedAt)}</span>
+          <div class="m-actions">
+            ${
+              removed
+                ? `<button class="act" data-act="detail">详情</button>`
+                : h.kind === 'portal'
+                ? `<button class="act primary" data-act="open">打开站点</button>
+                   <button class="act" data-act="detail">详情</button>`
+                : `<button class="act" data-act="copy">复制</button>
+                   <button class="act" data-act="test">测速</button>
+                   <button class="act primary" data-act="detail">详情</button>`
+            }
+          </div>
+        </div>
+      </article>`;
+    })
+    .join('');
+
+  $$('.mirror', el).forEach((card) => {
+    const host = card.dataset.host;
+    card.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-act]');
+      const act = btn ? btn.dataset.act : 'detail';
+      const h = S.data.hosts.find((x) => x.host === host);
+      if (!h) return;
+      if (act === 'pin') togglePin(host);
+      else if (act === 'copy') copy(h.baseUrl, '已复制加速前缀');
+      else if (act === 'test') runSpeedTest(host, btn);
+      else if (act === 'open') window.open(h.baseUrl, '_blank', 'noopener');
+      else openSheet(h);
+    });
+  });
+}
+
+/* ================= 按需测速 ================= */
+async function runSpeedTest(host, btn) {
+  const label = btn ? btn.dataset.label || btn.textContent : '';
+  if (btn) {
+    btn.dataset.label = label;
+    btn.disabled = true;
+    btn.textContent = '测速中';
+  }
+  try {
+    const res = await fetch('/api/speed?host=' + encodeURIComponent(host), { cache: 'no-store' });
+    const j = await res.json();
+    if (j.ok) toast(`${host}：${speedText(j.speedBps)}（${fmtSize(j.sampleBytes)}）`);
+    else toast(j.error || '测速失败');
+  } catch {
+    toast('测速请求失败');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+}
+
+/* ================= 为你测速（浏览器本机实测） ================= */
+/**
+ * 服务端测速代表机房视角，这里测的是「你这台设备到镜像」的真实链路。
+ * 需要镜像返回 Access-Control-Allow-Origin，未放行的站点会被跳过。
+ */
+const PROBE_RAW = 'https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore';
+const PROBE_REL = 'https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe';
+let probing = false;
+
+async function probeOne(h) {
+  const base = String(h.baseUrl || 'https://' + h.host + '/').replace(/\/+$/, '');
+  const ctl = new AbortController();
+  const kill = setTimeout(() => ctl.abort(), 9000);
+  const t0 = performance.now();
+  try {
+    const res = await fetch(base + '/' + PROBE_RAW + '?t=' + Date.now(), {
+      mode: 'cors',
+      cache: 'no-store',
+      signal: ctl.signal,
+    });
+    const ttfb = Math.round(performance.now() - t0);
+    if (!res.ok) return { ok: false, ttfb: 0 };
+    await res.arrayBuffer();
+    return { ok: true, ttfb };
+  } catch {
+    return { ok: false, ttfb: 0 };
+  } finally {
+    clearTimeout(kill);
+  }
+}
+
+async function probeSpeed(h, budget = 192 * 1024, maxMs = 1600) {
+  const base = String(h.baseUrl || 'https://' + h.host + '/').replace(/\/+$/, '');
+  const ctl = new AbortController();
+  const kill = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(base + '/' + PROBE_REL + '?t=' + Date.now(), {
+      mode: 'cors',
+      cache: 'no-store',
+      signal: ctl.signal,
+      headers: { Range: 'bytes=0-262143' },
+    });
+    if (!res.ok || !res.body) return null;
+    const reader = res.body.getReader();
+    let bytes = 0;
+    const t0 = performance.now();
+    while (bytes < budget) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      if (performance.now() - t0 > maxMs) break;
+    }
+    try {
+      ctl.abort();
+    } catch {
+      /* 已结束 */
+    }
+    const ms = Math.max(performance.now() - t0, 1);
+    return { bps: Math.round(bytes / (ms / 1000)), bytes };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(kill);
+  }
+}
+
+async function runClientProbe() {
+  if (probing) return;
+  const btn = $('#probeBtn');
+  const pool = activeHosts()
+    .filter((h) => (h.kind === 'download' || h.kind === 'both') && ['fast', 'ok', 'slow'].includes(h.status))
+    .slice(0, 24);
+
+  if (!pool.length) {
+    toast('当前没有可测的镜像');
+    return;
+  }
+
+  probing = true;
+  if (btn) btn.classList.add('busy');
+  toast(`正在用你的网络实测 ${pool.length} 个镜像…`);
+
+  const results = {};
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: 5 }, async () => {
+      while (cursor < pool.length) {
+        const h = pool[cursor];
+        cursor += 1;
+        results[h.host] = await probeOne(h);
+      }
+    })
+  );
+
+  // 只给延迟最低的 8 个测吞吐，避免一次测速消耗过多流量
+  const top = Object.entries(results)
+    .filter(([, r]) => r.ok)
+    .sort((a, b) => a[1].ttfb - b[1].ttfb)
+    .slice(0, 8);
+  await Promise.all(
+    top.map(async ([host]) => {
+      const h = pool.find((x) => x.host === host);
+      if (!h) return;
+      const s = await probeSpeed(h);
+      if (s) results[host] = { ...results[host], bps: s.bps };
+    })
+  );
+
+  probing = false;
+  if (btn) btn.classList.remove('busy');
+
+  const okCount = Object.values(results).filter((r) => r && r.ok).length;
+  probe = { at: Date.now(), results };
+  writeJson(PROBE_KEY, probe);
+
+  if (okCount) {
+    S.sort = 'local';
+    renderMirrors();
+    toast(`实测完成：${okCount} 个镜像可直连，已按你的网络排序`);
+  } else {
+    toast('实测完成：没有镜像允许浏览器直连（受同源策略限制）');
+  }
+}
+
+$('#probeBtn').addEventListener('click', runClientProbe);
+
+/* ================= 详情抽屉 ================= */
+async function openSheet(h) {
+  const mask = $('#sheetMask');
+  const sheet = $('#sheet');
+  mask.hidden = false;
+  sheet.hidden = false;
+
+  const sp = fmtSpeed(h.speedBps);
+  $('#sheetBody').innerHTML = `
+    <div class="sh-title"><span class="dot" data-s="${h.status}"></span>${esc(h.host)}</div>
+    <div class="sh-sub">${esc(h.name || '')} · ${h.webOk ? '支持网页代理' : '文件下载加速'}</div>
+    <div class="sh-grid">
+      <div class="sh-cell"><span>下载速度</span><b>${sp.u ? sp.v + ' ' + sp.u : '—'}</b></div>
+      <div class="sh-cell"><span>响应延迟</span><b>${h.latencyMs || '—'} ms</b></div>
+      <div class="sh-cell"><span>综合成功率</span><b>${h.checks ? rate(h) : '—'}%</b></div>
+      <div class="sh-cell"><span>累计检测</span><b>${h.checks} 次</b></div>
+    </div>
+    <div class="sh-row"><span>当前状态</span><b>${LABEL[h.status] || h.status}</b></div>
+    <div class="sh-row"><span>网页页面代理</span><b style="color:${h.webOk ? 'var(--ok)' : 'var(--muted)'}">${h.webOk ? '支持' : '不支持'}</b></div>
+    <div class="sh-row"><span>最近检测</span><b>${relTime(h.lastCheckedAt)}</b></div>
+    <div class="sh-row"><span>最近可用</span><b>${h.lastOkAt ? relTime(h.lastOkAt) : '未成功'}</b></div>
+    <div class="sh-row"><span>收录来源</span><b>${h.source === 'discovered' ? '自动爬取收录' : '内置种子'}</b></div>
+    ${h.removedReason ? `<div class="sh-row"><span>剔除原因</span><b style="color:var(--danger)">${esc(h.removedReason)}</b></div>` : ''}
+    <div class="sh-row"><span>加速前缀</span><b style="font-family:var(--mono);font-size:11.5px">${esc(h.baseUrl)}</b></div>
+    <div style="margin-top:14px">
+      <div class="sh-sub" style="margin:0 0 6px">近 30 次检测</div>
+      <div class="hist" id="sheetHist"><i style="height:30%"></i></div>
+    </div>
+    <div class="sh-actions">
+      <button class="act" id="shCopy">${h.kind === 'portal' ? '复制站点地址' : '复制前缀'}</button>
+      ${h.kind === 'portal' ? '<button class="act" id="shOpenSite">打开站点</button>' : ''}
+      ${h.webOk ? '<button class="act" id="shOpen">打开网页</button>' : ''}
+      ${h.status !== 'removed' && h.kind !== 'portal' ? '<button class="btn-primary" id="shTest">立即测速</button>' : ''}
+    </div>`;
+
+  $('#shCopy').addEventListener('click', () => copy(h.baseUrl, '已复制'));
+  const siteBtn = $('#shOpenSite');
+  if (siteBtn) siteBtn.addEventListener('click', () => window.open(h.baseUrl, '_blank', 'noopener'));
+  const openBtn = $('#shOpen');
+  if (openBtn)
+    openBtn.addEventListener('click', () =>
+      window.open(h.baseUrl + 'https://github.com/explore', '_blank', 'noopener')
+    );
+  const tBtn = $('#shTest');
+  if (tBtn) tBtn.addEventListener('click', () => runSpeedTest(h.host, tBtn));
+
+  // 历史柱状
+  try {
+    const r = await fetch(`/api/history?host=${encodeURIComponent(h.host)}&limit=30`, { cache: 'no-store' });
+    const j = await r.json();
+    const items = (j.items || []).slice().reverse();
+    const hist = $('#sheetHist');
+    if (hist && items.length) {
+      const mx = Math.max(...items.map((x) => x.speedBps || 0), 1);
+      hist.innerHTML = items
+        .map((x) => {
+          const hgt = x.ok ? Math.max(12, Math.round(((x.speedBps || 0) / mx) * 100)) : 100;
+          const cls = !x.ok ? 'bad' : x.note === 'slow' ? 'slow' : '';
+          return `<i class="${cls}" style="height:${hgt}%"></i>`;
+        })
+        .join('');
+    } else if (hist) {
+      hist.innerHTML = '<span style="font-size:11px;color:var(--muted)">暂无历史记录</span>';
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function closeSheet() {
+  $('#sheetMask').hidden = true;
+  $('#sheet').hidden = true;
+}
+$('#sheetMask').addEventListener('click', closeSheet);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSheet();
+});
+
+/* ================= 加速链接生成 ================= */
+function normalizeGithubUrl(raw) {
+  let v = String(raw || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  if (/^(github\.com|raw\.githubusercontent\.com|codeload\.github\.com)\//i.test(v)) return 'https://' + v;
+  if (/^[\w.-]+\/[\w.-]+/.test(v)) return 'https://github.com/' + v;
+  return 'https://' + v;
+}
+
+function generate() {
+  const raw = $('#linkInput').value;
+  const url = normalizeGithubUrl(raw);
+  const box = $('#genResult');
+  if (!url) {
+    box.hidden = false;
+    box.innerHTML = `<div class="gen-note">请先粘贴一个 GitHub 链接，例如 <code>https://github.com/jqlang/jq</code></div>`;
+    return;
+  }
+
+  const localMode = S.sort === 'local' && probeFresh();
+  const hosts = activeHosts()
+    .filter((h) => (h.kind === 'download' || h.kind === 'both') && ['fast', 'ok', 'slow'].includes(h.status))
+    .sort((a, b) => {
+      const pinDiff = (isPinned(b.host) ? 1 : 0) - (isPinned(a.host) ? 1 : 0);
+      if (pinDiff) return pinDiff;
+      if (localMode) {
+        const pa = probeOf(a.host);
+        const pb = probeOf(b.host);
+        return (pb ? pb.bps || 0 : 0) - (pa ? pa.bps || 0 : 0);
+      }
+      return (b.speedBps || 0) - (a.speedBps || 0);
+    })
+    .slice(0, 8);
+
+  box.hidden = false;
+  if (!hosts.length) {
+    box.innerHTML = `<div class="gen-note">当前没有可用镜像，请稍后再试（系统每 8 分钟自动复检）。</div>`;
+    return;
+  }
+
+  box.innerHTML =
+    `<div class="gen-note">${localMode ? '已按你的网络实测排序' : '已按实测速度排序'}，点「复制」后粘贴到浏览器或下载工具即可。</div>` +
+    hosts
+      .map((h, i) => {
+        const full = h.baseUrl.replace(/\/+$/, '') + '/' + url;
+        const short = full.replace(/^https:\/\//, '');
+        return `
+        <div class="gen-row" style="animation-delay:${i * 30}ms">
+          <span class="g-idx">${i + 1}</span>
+          <div class="g-main">
+            <div class="g-name">${esc(h.host)}${isPinned(h.host) ? '<span class="g-pin">置顶</span>' : ''}</div>
+            <div class="g-url">${esc(short)}</div>
+          </div>
+          <span class="g-speed">${speedText(h.speedBps)}</span>
+          <button class="mini-btn" data-copy-url="${esc(full)}">复制</button>
+          <button class="mini-btn accent" data-open-url="${esc(full)}">${h.webOk ? '打开' : '下载'}</button>
+        </div>`;
+      })
+      .join('');
+
+  $$('[data-copy-url]', box).forEach((b) => b.addEventListener('click', () => copy(b.dataset.copyUrl, '已复制加速链接')));
+  $$('[data-open-url]', box).forEach((b) => b.addEventListener('click', () => window.open(b.dataset.openUrl, '_blank', 'noopener')));
+
+  if (relOn) loadReleases();
+}
+
+/* ================= Releases 列表 ================= */
+let relOn = false;
+
+$('#relSwitch').addEventListener('click', () => {
+  relOn = !relOn;
+  $('#relSwitch').setAttribute('aria-checked', relOn ? 'true' : 'false');
+  if (relOn) loadReleases();
+  else $('#relList').hidden = true;
+});
+
+function repoFromInput() {
+  const raw = normalizeGithubUrl($('#linkInput').value);
+  const m =
+    raw.match(/github\.com\/([^/]+)\/([^/?#]+)/i) ||
+    raw.match(/raw\.githubusercontent\.com\/([^/]+)\/([^/?#]+)/i) ||
+    raw.match(/^https?:\/\/([^/]+)\/([^/?#]+)/i);
+  if (!m) return '';
+  const owner = m[1];
+  const name = m[2].replace(/\.git$/i, '');
+  if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(name)) return '';
+  return `${owner}/${name}`;
+}
+
+async function loadReleases() {
+  const box = $('#relList');
+  const full = repoFromInput();
+  box.hidden = false;
+
+  if (!full) {
+    box.innerHTML = '<div class="rel-empty">请先在输入框填写仓库地址，例如 <code>jqlang/jq</code></div>';
+    return;
+  }
+
+  box.innerHTML = '<div class="loading"><span class="spinner"></span>正在获取 Releases…</div>';
+
+  try {
+    const r = await fetch('/api/releases?repo=' + encodeURIComponent(full), { cache: 'no-store' });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '获取失败');
+    if (!j.items.length) {
+      box.innerHTML = `<div class="rel-empty">${esc(full)} 暂无公开的 Release</div>`;
+      return;
+    }
+
+    box.innerHTML = j.items
+      .map(
+        (rel) => `
+      <div class="rel-item">
+        <div class="rel-head">
+          <b>${esc(rel.tag)}</b>
+          <span>${rel.publishedAt ? relTime(rel.publishedAt) : ''}${rel.prerelease ? ' · 预发布' : ''}</span>
+        </div>
+        <div class="rel-assets">
+          ${
+            rel.assets.length
+              ? rel.assets
+                  .map(
+                    (a) =>
+                      `<button class="rel-asset" data-url="${esc(a.url)}"><span class="an">${esc(
+                        a.name
+                      )}</span><span class="as">${fmtSize(a.size)}</span></button>`
+                  )
+                  .join('')
+              : '<div class="rel-empty" style="padding:9px 11px">该版本没有附件</div>'
+          }
+        </div>
+      </div>`
+      )
+      .join('');
+
+    $$('.rel-asset', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        $('#linkInput').value = b.dataset.url;
+        generate();
+        toast('已生成该附件的加速地址');
+      })
+    );
+  } catch (e) {
+    box.innerHTML = `<div class="rel-empty">${esc(e.message)}</div>`;
+  }
+}
+
+$('#genBtn').addEventListener('click', generate);
+$('#linkInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') generate();
+});
+$$('[data-sample]').forEach((b) =>
+  b.addEventListener('click', () => {
+    $('#linkInput').value = b.dataset.sample;
+    generate();
+  })
+);
+
+/* ================= 镜像页 ================= */
+$('#searchInput').addEventListener('input', (e) => {
+  S.query = e.target.value.trim().toLowerCase();
+  renderMirrors();
+});
+
+$$('#filters .filter').forEach((f) =>
+  f.addEventListener('click', () => {
+    S.filter = f.dataset.filter;
+    $$('#filters .filter').forEach((x) => x.classList.toggle('active', x === f));
+    renderMirrors();
+  })
+);
+
+function sortModes() {
+  return probeFresh() ? ['local', 'speed', 'latency', 'recent'] : ['speed', 'latency', 'recent'];
+}
+const SORT_LABEL = { local: '按你的网络实测排序', speed: '按服务端测速排序', latency: '按延迟排序', recent: '按更新时间排序' };
+$('#sortBtn').addEventListener('click', () => {
+  const modes = sortModes();
+  const i = modes.indexOf(S.sort);
+  S.sort = modes[(i + 1) % modes.length];
+  toast(SORT_LABEL[S.sort]);
+  renderMirrors();
+});
+
+/* ================= 刷新 ================= */
+$('#refreshBtn').addEventListener('click', async () => {
+  if (S.busy) return;
+  S.busy = true;
+  $('#refreshBtn').classList.add('spinning');
+  try {
+    const res = await fetch('/api/refresh', { method: 'POST' });
+    const j = await res.json();
+    if (j.started) {
+      toast('已开始全量检测');
+      setTimeout(() => loadState(true), 1500);
+    } else if (j.reason === 'cooldown') {
+      toast(`刚检测过，${Math.ceil((j.waitMs || 0) / 1000)} 秒后可再次手动检测`);
+    } else {
+      toast('检测正在进行中…');
+    }
+  } catch {
+    toast('刷新失败');
+  } finally {
+    S.busy = false;
+    setTimeout(() => {
+      if (!(S.data && S.data.progress && S.data.progress.running)) $('#refreshBtn').classList.remove('spinning');
+    }, 1200);
+  }
+});
+
+/* ================= 仓库浏览 ================= */
+function parseRepo(raw) {
+  const s = String(raw || '')
+    .trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '');
+  const p = s.split('/').filter(Boolean);
+  return p.length >= 2 ? `${p[0]}/${p[1]}` : '';
+}
+
+let webMode = 'web';
+let currentRepo = '';
+
+$$('#modeSeg .seg-btn').forEach((b) =>
+  b.addEventListener('click', () => {
+    webMode = b.dataset.mode;
+    $$('#modeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    if (!currentRepo) return;
+    if (webMode === 'web') loadWeb(currentRepo);
+    else loadFiles(currentRepo);
+  })
+);
+
+async function openRepo(raw) {
+  const full = parseRepo(raw);
+  if (!full) {
+    $('#repoState').hidden = false;
+    $('#repoState').innerHTML = `<div class="err-box">请输入 <code>作者/仓库名</code>，例如 <code>jqlang/jq</code></div>`;
+    return;
+  }
+  $('#repoInput').value = full;
+  currentRepo = full;
+  if (webMode === 'web') loadWeb(full);
+  else loadFiles(full);
+}
+
+/** 内嵌网页模式 */
+function loadWeb(full) {
+  const target = 'https://github.com/' + full;
+  const src = '/web?u=' + encodeURIComponent(target);
+
+  $('#webWrap').hidden = false;
+  $('#repoState').hidden = true;
+  $('#webOpen').href = src;
+  // 网页代理占满视口，隐藏站点页脚，避免页脚紧贴 iframe 底部显得突兀
+  document.documentElement.classList.add('web-mode');
+
+  const via = $('#webVia');
+  via.innerHTML = '<i class="live-dot"></i>正在抓取页面…';
+  $('#webFrame').src = src;
+
+  // 先探一次，失败则自动降级到文件列表，避免用户对着空白 iframe
+  fetch(src + '&check=1', { cache: 'no-store' })
+    .then((r) => r.json())
+    .then((j) => {
+      if (j && j.ok) {
+        via.innerHTML = `<i class="live-dot"></i>已代理 · ${j.via === 'direct' ? '直连 GitHub' : 'via ' + esc(j.via)}`;
+      } else {
+        throw new Error((j && j.error) || '网页代理不可用');
+      }
+    })
+    .catch((e) => {
+      toast('网页代理不可用，已切换文件模式');
+      webMode = 'files';
+      $$('#modeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'files'));
+      $('#webWrap').hidden = true;
+      $('#repoState').hidden = false;
+      loadFiles(full, e.message);
+    });
+}
+
+/** 文件列表模式 */
+async function loadFiles(full, notice) {
+  const box = $('#repoState');
+  $('#webWrap').hidden = true;
+  document.documentElement.classList.remove('web-mode');
+  box.hidden = false;
+  box.innerHTML = `<div class="loading"><span class="spinner"></span>正在通过镜像读取仓库…</div>`;
+
+  try {
+    const r = await fetch('/api/repo?repo=' + encodeURIComponent(full), { cache: 'no-store' });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '读取失败');
+    renderRepo(j.meta, j.tree);
+  } catch (e) {
+    box.innerHTML = `<div class="err-box">${esc(e.message)}<br><span style="opacity:.75;font-size:12px">可稍后重试，或换一个仓库试试。</span></div>`;
+  }
+}
+
+function renderRepo(meta, tree) {
+  const box = $('#repoState');
+  const files = tree.files || [];
+  const rootFiles = files.filter((f) => !f.path.includes('/')).slice(0, 60);
+  const shown = rootFiles.length ? rootFiles : files.slice(0, 60);
+
+  box.innerHTML = `
+    <div class="repo-head">
+      <div class="repo-title"><code>${esc(meta.full)}</code></div>
+      ${meta.description ? `<div class="repo-desc">${esc(meta.description)}</div>` : ''}
+      <div class="repo-tags">
+        <span class="tag">★ ${meta.stars}</span>
+        <span class="tag">分支 ${esc(meta.branch)}</span>
+        ${meta.language ? `<span class="tag">${esc(meta.language)}</span>` : ''}
+        ${meta.license ? `<span class="tag">${esc(meta.license)}</span>` : ''}
+        <span class="tag">${files.length} 个文件</span>
+      </div>
+    </div>
+    <div class="file-panel">
+      <div class="file-panel-head">
+        <span>仓库文件${rootFiles.length ? '（根目录）' : ''}</span>
+        <span>共 ${tree.total || files.length}</span>
+      </div>
+      <div class="file-list" id="fileList">
+        ${shown
+          .map(
+            (f) => `
+          <button class="file-row" data-path="${esc(f.path)}">
+            <svg viewBox="0 0 24 24" width="15" height="15"><path d="M7 3h7l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+            <span class="fname">${esc(f.path)}</span>
+            <span class="fsize">${fmtSize(f.size)}</span>
+          </button>`
+          )
+          .join('') || '<div class="empty">未找到文件</div>'}
+      </div>
+    </div>
+    <div id="codeSlot"></div>`;
+
+  $$('#fileList .file-row').forEach((row) =>
+    row.addEventListener('click', () => loadFile(meta, row.dataset.path))
+  );
+}
+
+async function loadFile(meta, path) {
+  const slot = $('#codeSlot');
+  slot.innerHTML = `<div class="loading"><span class="spinner"></span>读取 ${esc(path)}…</div>`;
+  try {
+    const r = await fetch(
+      `/api/repo/file?repo=${encodeURIComponent(meta.full)}&branch=${encodeURIComponent(meta.branch)}&path=${encodeURIComponent(path)}`,
+      { cache: 'no-store' }
+    );
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '读取失败');
+    const text = j.data.text || '';
+    const lines = text.split('\n').slice(0, 1200);
+    slot.innerHTML = `
+      <div class="code-view">
+        <div class="code-head">
+          <span class="p">${esc(path)}</span>
+          <button class="act" id="copyCode" style="height:28px;padding:0 10px;font-size:11.5px">复制</button>
+        </div>
+        <pre class="code">${lines
+          .map((l, i) => `<span class="ln">${i + 1}</span>${esc(l)}`)
+          .join('\n')}</pre>
+      </div>`;
+    $('#copyCode').addEventListener('click', () => copy(text, '已复制文件内容'));
+    slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    slot.innerHTML = `<div class="err-box">${esc(e.message)}</div>`;
+  }
+}
+
+$('#repoBtn').addEventListener('click', () => openRepo($('#repoInput').value));
+$('#repoInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') openRepo(e.target.value);
+});
+$$('[data-repo]').forEach((b) => b.addEventListener('click', () => openRepo(b.dataset.repo)));
+
+/* ================= 镜像上报 ================= */
+const KIND_TEXT = { auto: '自动检测', download: '文件加速型', web: '代理访问型', both: '两类兼具' };
+
+const LIST_LABEL = { download: '文件加速型', web: '代理访问型', both: '文件加速型 + 代理访问型' };
+
+async function loadQuota() {
+  const el = $('#quotaLine');
+  if (!el) return;
+  try {
+    const r = await fetch('/api/report-quota', { cache: 'no-store' });
+    const j = await r.json();
+    if (j && j.ok) {
+      el.textContent =
+        j.remaining > 0
+          ? `本小时还可实测 ${j.remaining} 次（上限 ${j.limit}）。重复提交不消耗额度。`
+          : `本小时额度已用完（上限 ${j.limit}），约 ${Math.ceil((j.resetAt - Date.now()) / 60000)} 分钟后恢复。`;
+    }
+  } catch {
+    el.textContent = '';
+  }
+}
+
+async function loadReports() {
+  const box = $('#reportList');
+  if (!box) return;
+  try {
+    const r = await fetch('/api/reports', { cache: 'no-store' });
+    const j = await r.json();
+    const items = (j && j.items) || [];
+    const st = (j && j.stats) || null;
+    const statsEl = $('#reportStats');
+    if (statsEl) statsEl.textContent = st ? `通过 ${st.approved} · 未通过 ${st.rejected}` : '';
+    renderReportSummary(st);
+
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">还没有上报记录，欢迎提交第一个镜像</div>';
+      return;
+    }
+    box.innerHTML = items
+      .map(
+        (it) => `
+      <div class="report-row">
+        <span class="rr-host">${esc(it.host)}</span>
+        <span class="rr-kind">${KIND_TEXT[it.kind] || '文件加速'}</span>
+        <span class="rr-badge ${it.status === 'approved' ? 'ok' : 'no'}">${
+          it.status === 'approved' ? '已收录' : '未通过'
+        }</span>
+        <span class="rr-time">${relTime(it.at)}</span>
+      </div>`
+      )
+      .join('');
+  } catch {
+    box.innerHTML = '<div class="empty">上报记录加载失败</div>';
+  }
+}
+
+/** 上报汇总：KPI 滚动 + 类型分布 + 7 天趋势 */
+function renderReportSummary(st) {
+  if (!st) return;
+
+  countUp($('#rpTotal'), st.total || 0);
+  countUp($('#rpPassRate'), st.passRate || 0, { suffix: '%', decimals: 1 });
+  countUp($('#rpApproved'), st.approved || 0);
+  countUp($('#rpRejected'), st.rejected || 0);
+  countUp($('#rpHosts'), st.uniqueHosts || 0);
+
+  const k = st.byKind || { download: 0, web: 0, both: 0 };
+  const sum = Math.max(1, (k.download || 0) + (k.web || 0) + (k.both || 0));
+  const pct = (n) => Math.round(((n || 0) / sum) * 100);
+
+  if ($('#rpKindDl')) $('#rpKindDl').style.width = pct(k.download) + '%';
+  if ($('#rpKindWeb')) $('#rpKindWeb').style.width = pct(k.web) + '%';
+  if ($('#rpKindBoth')) $('#rpKindBoth').style.width = pct(k.both) + '%';
+  if ($('#rpKindDlNum')) $('#rpKindDlNum').textContent = k.download || 0;
+  if ($('#rpKindWebNum')) $('#rpKindWebNum').textContent = k.web || 0;
+  if ($('#rpKindBothNum')) $('#rpKindBothNum').textContent = k.both || 0;
+
+  const chart = $('#rpTrendChart');
+  if (!chart) return;
+  const daily = st.daily || {};
+  const days = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const row = daily[key] || { total: 0, approved: 0 };
+    days.push({ key, label: `${d.getMonth() + 1}/${d.getDate()}`, ...row });
+  }
+
+  const max = Math.max(1, ...days.map((d) => d.total || 0));
+  chart.innerHTML = days
+    .map((d) => {
+      const h = Math.round(((d.total || 0) / max) * 100);
+      const g = d.total ? Math.round((d.approved / d.total) * h) : 0;
+      const b = Math.max(0, h - g);
+      return `
+      <div class="nc-trend-col" title="${d.key}：${d.total} 次">
+        <div class="nc-trend-bars">
+          <i class="good" style="height:${g}%"></i>
+          <i class="bad" style="height:${b}%"></i>
+        </div>
+        <span class="nc-trend-x">${d.label}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+async function submitReport() {
+  const input = $('#reportInput');
+  const btn = $('#reportBtn');
+  const box = $('#reportResult');
+  const url = input.value.trim();
+
+  if (!url) {
+    box.hidden = false;
+    box.className = 'report-result warn';
+    box.textContent = '请先填写镜像地址，例如 https://ghproxy.example.com/';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = '测试中…';
+  box.hidden = false;
+  box.className = 'report-result';
+  box.textContent = '正在实测该镜像，请稍候（约 10–25 秒）…';
+
+  try {
+    const r = await fetch('/api/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    const j = await r.json();
+    box.className = 'report-result ' + (j.status === 'approved' ? 'ok' : j.ok ? 'warn' : 'bad');
+    box.innerHTML =
+      `<div>${esc(j.message || j.reason || '提交完成')}</div>` +
+      (Array.isArray(j.steps) && j.steps.length
+        ? `<ul class="rep-steps">${j.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`
+        : '');
+    if (j.ok) input.value = '';
+    if (j.status === 'approved') {
+      toast('镜像已通过审核并收录');
+      loadState(true);
+      loadReports();
+    }
+  } catch (e) {
+    box.className = 'report-result bad';
+    box.textContent = '提交失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '提交';
+    loadQuota();
+  }
+}
+
+$('#reportBtn').addEventListener('click', submitReport);
+$('#reportInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitReport();
+});
+
+/* ================= 榜单（本周增长 / 高星总榜） ================= */
+let rankTab = 'week';
+const rankPage = { week: 1, all: 1 };
+const rankLoaded = { week: false, all: false };
+const PAGE_SIZE = 10;
+
+const LANG_COLOR = {
+  JavaScript: '#f1e05a', TypeScript: '#3178c6', Python: '#3572A5', Go: '#00ADD8',
+  Rust: '#dea584', Java: '#b07219', 'C++': '#f34b7d', C: '#555555', 'C#': '#178600',
+  Shell: '#89e051', Ruby: '#701516', HTML: '#e34c26', CSS: '#563d7c', Vue: '#41b883',
+  Swift: '#F05138', Kotlin: '#A97BFF', Dart: '#00B4AB', PHP: '#4F5D95', Lua: '#000080',
+  Zig: '#ec915c', 'Jupyter Notebook': '#DA5B0B', MDX: '#fcb32c', Svelte: '#ff3e00',
+};
+
+const langColor = (l) => LANG_COLOR[l] || 'var(--muted)';
+const rankKey = (t) => 'gha-rank-' + t;
+
+function compactNum(n) {
+  if (n >= 10000) return (n / 1000).toFixed(0) + 'k';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return String(n);
+}
+
+/** 拉取某一页；force 时跳过本地缓存 */
+async function loadRank(tab, page, force) {
+  const listEl = $('#rankList');
+  const btn = $('#rankRefresh');
+  if (!listEl) return;
+
+  const p = Math.max(1, page || rankPage[tab] || 1);
+  rankPage[tab] = p;
+  rankLoaded[tab] = true;
+
+  const skeleton = () => Array.from({ length: 5 }, () => '<div class="skel" style="height:96px"></div>').join('');
+
+  let painted = false;
+  if (!force && p === 1) {
+    try {
+      const ls = localStorage.getItem(rankKey(tab));
+      if (ls) {
+        renderRank(JSON.parse(ls), { cached: true }, tab);
+        painted = true;
+      }
+    } catch {
+      /* 缓存损坏则忽略 */
+    }
+  }
+  if (!painted) listEl.innerHTML = skeleton();
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '加载中…';
+  }
+  $('#rankPager').hidden = true;
+
+  try {
+    const qs = `type=${tab}&page=${p}&pageSize=${PAGE_SIZE}${force ? '&refresh=1' : ''}`;
+    const r = await fetch('/api/trending?' + qs, { cache: 'no-store' });
+    const j = await r.json();
+
+    if (!j || !j.ok) {
+      if (!painted) {
+        listEl.innerHTML = `<div class="err-box"><b>榜单获取失败</b><br>${esc((j && j.error) || '未知错误')}<br>
+          <span style="font-size:12px;opacity:.85">可能是 GitHub 接口限流，稍后点「刷新」重试。</span></div>`;
+      }
+      return;
+    }
+
+    if (p === 1) {
+      try {
+        localStorage.setItem(rankKey(tab), JSON.stringify(j.data));
+      } catch {
+        /* 存储满时忽略 */
+      }
+    }
+    renderRank(j.data, j, tab);
+  } catch (e) {
+    if (!painted) listEl.innerHTML = `<div class="err-box"><b>网络异常</b><br>${esc(e.message)}</div>`;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '刷新';
+    }
+  }
+}
+
+function renderRank(d, meta, tab) {
+  if (!d) return;
+
+  const weekEl = $('#rankWeek');
+  const titleEl = $('#rankTitle');
+  if (tab === 'all') {
+    if (titleEl) titleEl.textContent = '高星总榜';
+    weekEl.innerHTML = `按仓库总 star 排序 · 更新于 ${relTime(d.at)}`;
+  } else {
+    if (titleEl) titleEl.textContent = '本周热榜';
+    weekEl.innerHTML = `${esc(d.weekLabel)} · 第 ${d.weekNo} 周 · 更新于 ${relTime(d.at)}`;
+  }
+
+  const note = $('#rankNote');
+  const msgs = [];
+  if (meta && meta.stale) msgs.push('当前是上一次的成功结果，最新数据获取失败：' + (meta.warning || ''));
+  if (d.warnings && d.warnings.length) msgs.push(...d.warnings);
+  if (d.notice) msgs.push(d.notice);
+  if (msgs.length) {
+    note.hidden = false;
+    note.innerHTML = msgs.map((m) => '· ' + esc(m)).join('<br>');
+  } else {
+    note.hidden = true;
+  }
+
+  const list = $('#rankList');
+  const items = d.items || [];
+  const paging = d.paging || null;
+
+  if (!items.length) {
+    list.innerHTML = `<div class="empty" style="line-height:1.7">${esc(d.notice || '暂无数据')}</div>`;
+    $('#rankPager').hidden = true;
+    return;
+  }
+
+  list.innerHTML = items
+    .map((it, i) => {
+      const proxied = '/web?u=' + encodeURIComponent(it.url);
+      const right =
+        tab === 'all'
+          ? `<span class="r-stars">★ ${compactNum(it.stars)}</span>`
+          : `<span class="r-delta">+${Number(it.weekDelta).toLocaleString('en-US')}</span>`;
+      return `
+      <article class="rank-item" style="animation-delay:${Math.min(i * 20, 160)}ms">
+        <div class="r-top">
+          <span class="r-no">${it.rank}</span>
+          <div class="r-main">
+            <a class="r-name" href="${esc(proxied)}" target="_blank" rel="noopener">${esc(it.fullName)}</a>
+            <p class="r-desc" title="${esc(it.description || '')}">${esc(
+              it.introZh || it.description || '暂无简介'
+            )}</p>
+          </div>
+          ${right}
+        </div>
+        <div class="r-meta">
+          ${it.language ? `<span class="lang"><i style="background:${langColor(it.language)}"></i>${esc(it.language)}</span>` : ''}
+          ${tab === 'week' ? `<span>★ ${compactNum(it.stars)}</span>` : ''}
+          <span>${esc(it.owner || '')}</span>
+          <a class="r-open" href="${esc(proxied)}" target="_blank" rel="noopener">打开</a>
+        </div>
+      </article>`;
+    })
+    .join('');
+
+  // 分页条
+  const pager = $('#rankPager');
+  if (paging && paging.totalPages > 1) {
+    pager.hidden = false;
+    const from = (paging.page - 1) * paging.pageSize + 1;
+    const to = from + items.length - 1;
+    $('#rankPageInfo').textContent = `${from}–${to} / 共 ${paging.total}`;
+    $('#rankPrev').disabled = !paging.hasPrev;
+    $('#rankNext').disabled = !paging.hasMore;
+  } else {
+    pager.hidden = true;
+  }
+}
+
+$$('#rankSeg .seg-btn').forEach((b) =>
+  b.addEventListener('click', () => {
+    rankTab = b.dataset.rank;
+    $$('#rankSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    loadRank(rankTab, 1, false);
+  })
+);
+
+$('#rankPrev').addEventListener('click', () => {
+  if (rankPage[rankTab] > 1) {
+    loadRank(rankTab, rankPage[rankTab] - 1, false);
+    $('#rankList').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+});
+
+$('#rankNext').addEventListener('click', () => {
+  loadRank(rankTab, rankPage[rankTab] + 1, false);
+  $('#rankList').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+$('#rankRefresh').addEventListener('click', () => loadRank(rankTab, rankPage[rankTab], true));
+
+/* ================= 服务状态 ================= */
+let statusView = 'hour'; // 'hour' 按小时 | 'day' 按天
+
+async function loadStatus() {
+  try {
+    const qs = statusView === 'day' ? '' : '?h=24';
+    const r = await fetch('/api/status' + qs, { cache: 'no-store' });
+    const j = await r.json();
+    if (!j || !j.ok) throw new Error('状态获取失败');
+    renderStatus(j);
+  } catch (e) {
+    $('#statusTitle').textContent = '状态获取失败';
+    $('#statusSub').textContent = e.message;
+  }
+}
+
+$$('#statusSeg .seg-btn').forEach((b) =>
+  b.addEventListener('click', () => {
+    statusView = b.dataset.view;
+    $$('#statusSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    loadStatus();
+  })
+);
+
+function renderStatus(s) {
+  const hero = $('#statusHero');
+  hero.className = 'status-hero' + (s.overall === 'down' ? ' bad' : s.overall === 'degraded' ? ' warn' : '');
+  $('#statusIcon').textContent = s.overall === 'operational' ? '✓' : s.overall === 'degraded' ? '!' : '✕';
+  $('#statusTitle').textContent =
+    s.overall === 'operational' ? '所有服务运行正常' : s.overall === 'degraded' ? '部分服务降级' : '服务异常';
+  $('#statusSub').textContent = `第 ${s.round} 轮检测 · 更新于 ${relTime(s.updatedAt)}`;
+  $('#statusUptime').textContent = s.uptimePct != null ? s.uptimePct.toFixed(1) + '%' : '—';
+
+  /* ---- 组件 × 时间粒度（小时 / 天） ---- */
+  const dayView = statusView === 'day';
+  const m = s.monthly || { month: '', days: 0, months: [], components: [] };
+  const h = s.hourly || { hours: 24, components: [] };
+
+  const ICON = { operational: '✓', degraded: '!', down: '✕' };
+  const clsOf = (ratio) => (ratio >= 0.9 ? 'ok' : ratio >= 0.5 ? 'warn' : 'bad');
+
+  const rows = dayView ? m.components || [] : h.components || [];
+
+  $('#statusComps').innerHTML = rows
+    .map((c) => {
+      const cells = dayView
+        ? (c.days || [])
+            .map((d) => {
+              if (d.ratio == null) {
+                return `<i class="na" title="${esc(d.d)} ${d.future ? '· 尚未到达' : '· 当日无采集数据'}"></i>`;
+              }
+              return `<i class="${clsOf(d.ratio)}" title="${esc(d.d)} · ${Math.round(d.ratio * 100)}%${
+                d.samples ? ' · ' + d.samples + ' 次检测' : ''
+              }"></i>`;
+            })
+            .join('')
+        : (c.cells || [])
+            .map((d) => {
+              if (d.ratio == null) {
+                return `<i class="na" title="${esc(d.k)} 时 · 该小时无采集数据"></i>`;
+              }
+              return `<i class="${clsOf(d.ratio)}" title="${esc(d.k)} 时 · ${Math.round(d.ratio * 100)}%${
+                d.samples ? ' · ' + d.samples + ' 次检测' : ''
+              }"></i>`;
+            })
+            .join('');
+
+      const pctText = c.uptimePct == null ? '—' : c.uptimePct.toFixed(2) + '%';
+      return `<div class="comp-row">
+        <div class="comp-line">
+          <span class="comp-icon" data-s="${c.status}">${ICON[c.status] || '·'}</span>
+          <span class="comp-name">${esc(c.name)}</span>
+          <span class="comp-pct" title="${esc(c.detail || '')}">${pctText}</span>
+        </div>
+        <div class="comp-bars">${cells}</div>
+      </div>`;
+    })
+    .join('');
+
+  const hint = $('#sysHint');
+  if (hint) {
+    if (dayView) {
+      const first = (m.components || [])[0];
+      const covered = first ? first.days.filter((d) => d.ratio != null).length : 0;
+      hint.textContent = m.days ? `${m.days} 天 · 已采集 ${covered} 天` : '按天查看可用性';
+    } else {
+      const first = (h.components || [])[0];
+      const covered = first ? first.cells.filter((d) => d.ratio != null).length : 0;
+      hint.textContent = `最近 ${h.hours || 24} 小时 · 已采集 ${covered} 个时段`;
+    }
+  }
+
+  const evs = s.events || [];
+  $('#statusEvents').innerHTML = evs.length
+    ? evs
+        .map(
+          (e) => `
+      <div class="se-row">
+        <span class="se-time">${relTime(e.at)}</span>
+        <span class="se-msg">${e.host ? `<span class="se-host">${esc(e.host)}</span> ` : ''}${esc(e.msg)}</span>
+      </div>`
+        )
+        .join('')
+    : '<div class="empty" style="padding:20px">暂无事件</div>';
+}
+
+/* ================= AI 爬取记录 ================= */
+function renderCrawl(d) {
+  const card = $('#crawlCard');
+  if (!card) return;
+  const log = (d.crawlLog && d.crawlLog[0]) || null;
+  const sources = (log && log.sources) || (d.crawl && d.crawl.sources) || [];
+  const lastAt = (log && log.at) || (d.crawl && d.crawl.lastAt);
+
+  if (!lastAt && !sources.length) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+
+  const added = log ? log.added : d.crawl.lastAdded || 0;
+  const cand = log ? log.candidates : 0;
+  $('#crawlMeta').textContent = lastAt
+    ? `上次爬取 ${relTime(lastAt)} · 候选 ${cand} 个 · 新收录 ${added} 个`
+    : '等待首次爬取…';
+
+  const badge = $('#crawlBadge');
+  badge.textContent = added > 0 ? `+${added} 新镜像` : '暂无新增';
+  badge.className = 'crawl-badge' + (added > 0 ? ' new' : '');
+
+  $('#crawlSources').innerHTML = sources
+    .slice(0, 6)
+    .map(
+      (s) =>
+        `<span class="src-chip ${s.ok ? '' : 'bad'}"><i></i>${esc(s.label)}${
+          s.ok ? ` ${s.found || 0}` : ' 失败'
+        }</span>`
+    )
+    .join('');
+
+  const found = (d.discovered || []).slice(0, 4);
+  $('#crawlFound').innerHTML = found.length
+    ? found
+        .map(
+          (h) => `
+      <div class="cf-row">
+        <span class="cf-host">${esc(h.host)}</span>
+        <span class="cf-tag">${h.source === 'reported' ? '用户上报' : 'AI 发现'}</span>
+        <span class="cf-num">${
+          h.speedBps ? speedText(h.speedBps) : h.status === 'removed' ? '已剔除' : '—'
+        }</span>
+      </div>`
+        )
+        .join('')
+    : '';
+}
+
+/* ================= 网络检测 ================= */
+
+/** 用图片探测测直连延迟：不受 CORS 限制，能真实反映浏览器到目标的连通性 */
+function probeImage(url, timeoutMs) {
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    const img = new Image();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      img.onload = img.onerror = null;
+      resolve({ ok, ms: Math.round(performance.now() - t0) });
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    img.onload = () => {
+      clearTimeout(timer);
+      finish(true);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      // 请求失败不等于不可达（可能是 404/CORS），但只要 TCP/TLS 通了就会有响应
+      finish(false);
+    };
+    img.src = url + (url.includes('?') ? '&' : '?') + '_=' + Date.now();
+  });
+}
+
+/** fetch + no-cors 兜底探测：能区分「连不上」与「连上但无权限」 */
+async function probeFetch(url, timeoutMs) {
+  const t0 = performance.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal });
+    return { ok: true, ms: Math.round(performance.now() - t0) };
+  } catch {
+    return { ok: false, ms: Math.round(performance.now() - t0) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const NC_TARGETS = [
+  { id: 'github', label: 'GitHub 主站', url: 'https://github.com/favicon.ico', probe: 'https://github.com/robots.txt' },
+  { id: 'raw', label: 'Raw 文件', url: 'https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore', probe: 'https://raw.githubusercontent.com/robots.txt' },
+  { id: 'assets', label: '静态资源 CDN', url: 'https://github.githubassets.com/favicons/favicon.svg', probe: 'https://github.githubassets.com/favicons/favicon.svg' },
+];
+
+function ncVerdict(tests) {
+  const ok = tests.filter((t) => t.ok);
+  const avg = ok.length ? Math.round(ok.reduce((s, t) => s + t.ms, 0) / ok.length) : 0;
+
+  if (ok.length === 0) {
+    return {
+      level: 'bad',
+      title: '无法直连 GitHub',
+      desc: '当前网络到 GitHub 全部目标均无响应，建议使用本站加速节点或网页代理。',
+      avg,
+      okCount: 0,
+    };
+  }
+  if (ok.length < tests.length) {
+    return {
+      level: 'warn',
+      title: '部分域名不通',
+      desc: `有 ${tests.length - ok.length} 个目标无法直连（常见于 raw 或 CDN 被单独阻断），建议下载资源时走加速节点。`,
+      avg,
+      okCount: ok.length,
+    };
+  }
+  if (avg > 1500) {
+    return {
+      level: 'warn',
+      title: '可直连但较慢',
+      desc: `全部目标可达，平均首包 ${avg} ms，下载大文件建议配合加速节点。`,
+      avg,
+      okCount: ok.length,
+    };
+  }
+  return {
+    level: 'good',
+    title: '可以直连',
+    desc: `全部目标可达，平均响应 ${avg} ms，通常无需加速；如需更高下载速度仍可选用节点。`,
+    avg,
+    okCount: ok.length,
+  };
+}
+
+/* ---------- 统计：数字滚动动画 ---------- */
+const ncAnim = new WeakMap();
+
+/** 数字从当前值平滑滚到目标值；带后缀时只对数字部分做动画 */
+function countUp(el, to, opts = {}) {
+  if (!el) return;
+  const suffix = opts.suffix || '';
+  const decimals = opts.decimals || 0;
+  const from = Number(el.dataset.v || 0);
+  const target = Number(to) || 0;
+  el.dataset.v = String(target);
+
+  if (ncAnim.has(el)) cancelAnimationFrame(ncAnim.get(el));
+  if (from === target) {
+    el.textContent = target.toFixed(decimals) + suffix;
+    return;
+  }
+
+  const dur = 900;
+  const t0 = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    // easeOutCubic：起步快、收尾稳，数值平滑爬升而非瞬间跳变
+    const e = 1 - Math.pow(1 - p, 3);
+    const v = from + (target - from) * e;
+    el.textContent = v.toFixed(decimals) + suffix;
+    if (p < 1) ncAnim.set(el, requestAnimationFrame(step));
+    else el.textContent = target.toFixed(decimals) + suffix;
+  };
+  ncAnim.set(el, requestAnimationFrame(step));
+}
+
+/** 环形图：三段弧按比例展开 */
+function renderDonut(st) {
+  const total = st.checks || 0;
+  const C = 2 * Math.PI * 48; // r=48
+  const segs = [
+    ['#ncRingGood', st.direct || 0],
+    ['#ncRingWarn', st.partial || 0],
+    ['#ncRingBad', st.blocked || 0],
+  ];
+
+  let acc = 0;
+  for (const [sel, val] of segs) {
+    const el = $(sel);
+    if (!el) continue;
+    const frac = total ? val / total : 0;
+    const len = frac * C;
+    el.style.strokeDasharray = `${len} ${C - len}`;
+    el.style.strokeDashoffset = String(-acc);
+    acc += len;
+  }
+}
+
+/** 近 7 天柱状趋势：每天一根，按可直连/不可直连堆叠 */
+function renderTrend(st) {
+  const box = $('#ncTrendChart');
+  if (!box) return;
+
+  const daily = st.daily || {};
+  const days = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const row = daily[key] || { checks: 0, direct: 0, partial: 0, blocked: 0 };
+    days.push({ key, label: `${d.getMonth() + 1}/${d.getDate()}`, ...row });
+  }
+
+  const max = Math.max(1, ...days.map((d) => d.checks || 0));
+  box.innerHTML = days
+    .map((d) => {
+      const h = Math.round(((d.checks || 0) / max) * 100);
+      const g = d.checks ? Math.round((d.direct / d.checks) * h) : 0;
+      const w = d.checks ? Math.round((d.partial / d.checks) * h) : 0;
+      const b = Math.max(0, h - g - w);
+      return `
+      <div class="nc-trend-col" title="${d.key}：${d.checks} 次">
+        <div class="nc-trend-bars">
+          <i class="good" style="height:${g}%"></i>
+          <i class="warn" style="height:${w}%"></i>
+          <i class="bad" style="height:${b}%"></i>
+        </div>
+        <span class="nc-trend-x">${d.label}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+function renderNcStats(st) {
+  if (!st) return;
+
+  const checks = st.checks || 0;
+  const visitors = st.visitors || 0;
+  const direct = st.direct || 0;
+  const rate = checks ? Math.round((direct / checks) * 1000) / 10 : 0;
+  const reach = checks ? Math.round(((direct + (st.partial || 0)) / checks) * 1000) / 10 : 0;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const todayChecks = (st.daily && st.daily[today] && st.daily[today].checks) || 0;
+
+  countUp($('#ncStatChecks'), checks);
+  countUp($('#ncStatVisitors'), visitors);
+  countUp($('#ncStatRate'), rate, { suffix: '%', decimals: 1 });
+  countUp($('#ncTodayChecks'), todayChecks);
+  countUp($('#ncReachRate'), reach, { suffix: '%', decimals: 1 });
+
+  // 平均首包耗时：只统计有响应的检测，能反映整体网络质量
+  countUp($('#ncAvgMs'), st.avgMs || 0, { suffix: ' ms' });
+
+  for (const [id, v] of [
+    ['#ncLegGood', direct],
+    ['#ncLegWarn', st.partial || 0],
+    ['#ncLegBad', st.blocked || 0],
+  ]) {
+    const el = $(id);
+    if (el) el.textContent = String(v);
+  }
+
+  renderDonut(st);
+  renderTrend(st);
+
+  const hint = $('#ncStatsHint');
+  if (hint && st.updatedAt) {
+    hint.textContent = '更新于 ' + relTime(st.updatedAt);
+  }
+}
+
+async function loadNcStats() {
+  try {
+    const r = await fetch('/api/netcheck/stats', { cache: 'no-store' });
+    const j = await r.json();
+    if (j && j.ok) renderNcStats(j);
+  } catch {
+    /* 统计失败不影响检测 */
+  }
+}
+
+async function runNetCheck() {
+  const btn = $('#ncRun');
+  const resultCard = $('#ncResultCard');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '检测中…';
+  }
+  $('#ncIp').textContent = '获取中…';
+
+  // 1) 出口 IP（服务端回显，最可靠）
+  let info = null;
+  try {
+    const r = await fetch('/api/netcheck', { cache: 'no-store' });
+    info = await r.json();
+    if (info && info.ok) {
+      $('#ncIp').textContent = info.ip || '未知';
+      const parts = [];
+      if (info.healthyNodes) parts.push(`可用节点 ${info.healthyNodes}/${info.totalNodes}`);
+      parts.push(`检测于 ${new Date(info.at).toLocaleTimeString('zh-CN', { hour12: false })}`);
+      $('#ncSub').textContent = parts.join(' · ');
+      const cp = $('#ncCopyIp');
+      if (cp) cp.disabled = false;
+    }
+  } catch {
+    $('#ncIp').textContent = '获取失败';
+    $('#ncSub').textContent = '请检查网络后重试';
+  }
+
+  // 2) 直连质量：图片探测为主，失败再用 fetch 兜底确认
+  const tests = [];
+  for (const t of NC_TARGETS) {
+    let res = await probeImage(t.url, 6000);
+    if (!res.ok) {
+      const alt = await probeFetch(t.probe, 5000);
+      if (alt.ok) res = alt;
+    }
+    tests.push({ id: t.id, label: t.label, ok: res.ok, ms: res.ms });
+  }
+
+  const v = ncVerdict(tests);
+  resultCard.hidden = false;
+
+  $('#ncVerdict').className = 'nc-verdict ' + v.level;
+  $('#ncVerdict').innerHTML = `
+    <div class="nc-v-title">${esc(v.title)}</div>
+    <div class="nc-v-desc">${esc(v.desc)}</div>`;
+
+  $('#ncVerdictHint').textContent =
+    v.okCount === tests.length ? `全部 ${tests.length} 项可达` : `${v.okCount}/${tests.length} 项可达`;
+
+  $('#ncTests').innerHTML = tests
+    .map(
+      (t) => `
+    <div class="nc-row">
+      <span class="nc-dot ${t.ok ? 'ok' : 'bad'}"></span>
+      <span class="nc-name">${esc(t.label)}</span>
+      <span class="nc-time">${t.ok ? t.ms + ' ms' : '不可达'}</span>
+    </div>`
+    )
+    .join('');
+
+  const advice = [];
+  if (v.level === 'good') {
+    advice.push('可以直接打开 GitHub 与 raw 链接；下载大文件时若速度不理想，再到「加速」页选一个节点。');
+  } else if (v.level === 'warn') {
+    advice.push('部分目标不通或偏慢，推荐在「加速」页任选一个节点作为下载前缀。');
+    advice.push('浏览仓库页面可直接用「网页」页的内嵌代理，无需额外配置。');
+  } else {
+    advice.push('当前网络无法直连 GitHub，建议：① 用「网页」页的内嵌代理查看仓库；② 在「加速」页复制节点前缀拼接下载链接。');
+  }
+  $('#ncAdvice').innerHTML = advice.map((a) => `<p>· ${esc(a)}</p>`).join('');
+
+  // 上报结果用于统计（失败不打断用户流程）
+  try {
+    const rep = await fetch('/api/netcheck/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        level: v.level,
+        okCount: v.okCount,
+        total: tests.length,
+        avgMs: v.avg,
+      }),
+    });
+    const rj = await rep.json();
+    if (rj && rj.ok && rj.stats) renderNcStats(rj.stats);
+  } catch {
+    /* ignore */
+  }
+
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '重新检测';
+  }
+}
+
+if ($('#ncRun')) {
+  $('#ncRun').addEventListener('click', runNetCheck);
+}
+if ($('#ncCopyIp')) {
+  $('#ncCopyIp').addEventListener('click', () => {
+    const ip = ($('#ncIp').textContent || '').trim();
+    if (ip && ip !== '检测中…' && ip !== '获取中…') copy(ip, '已复制 IP');
+  });
+}
+
+/* ================= 启动 ================= */
+bindContrib();
+loadState();
+setInterval(() => loadState(true), 20000);
+
+// 停留在检测页时定时刷新统计，让新增的检测数据能以增长动画呈现
+setInterval(() => {
+  if (S.view === 'check' && document.visibilityState === 'visible') loadNcStats();
+}, 30000);
+
+// 页面重新可见时立即刷新
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') loadState(true);
+});

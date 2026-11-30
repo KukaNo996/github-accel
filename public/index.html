@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
+<meta name="theme-color" content="#0a0c11">
+<meta name="description" content="Github Go —— GitHub 加速镜像导航：实时监测加速站可用性与速度，自动剔除失效镜像，内置网页代理与开源榜单。">
+<title>Github Go · GitHub 加速镜像导航</title>
+<link rel="stylesheet" href="/style.css?v=20261131D">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230d1117'/><path d='M9.5 10v12' stroke='%238b949e' stroke-width='3' stroke-linecap='round'/><circle cx='9.5' cy='9.6' r='3.4' fill='%233fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='%23484f58'/><path d='M9.5 16h5.6' stroke='%233fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='%23e6edf3'/></svg>">
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox='0 0 32 32' width='22' height='22'><path d='M9.5 10v12' stroke='currentColor' stroke-width='3' stroke-linecap='round' opacity='.5'/><circle cx='9.5' cy='9.6' r='3.4' fill='#3fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='currentColor' opacity='.42'/><path d='M9.5 16h5.6' stroke='#3fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='currentColor'/></svg></span>
+      <div class="brand-text">
+        <strong>Github Go</strong>
+        <span id="liveLabel"><i class="live-dot"></i><em>监测中</em></span>
+      </div>
+    </div>
+    <nav class="topnav" id="topnav" aria-label="主导航">
+      <button class="topnav-btn active" data-view="accel">加速</button>
+      <button class="topnav-btn" data-view="mirrors">镜像</button>
+      <button class="topnav-btn" data-view="repo">网页</button>
+      <button class="topnav-btn" data-view="rank">热榜</button>
+      <button class="topnav-btn" data-view="report">上报</button>
+      <button class="topnav-btn" data-view="check">检测</button>
+      <button class="topnav-btn" data-view="status">状态</button>
+    </nav>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="themeBtn" title="切换主题" aria-label="切换主题">
+        <svg viewBox="0 0 24 24" width="18" height="18" class="ico-moon"><path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" class="ico-sun"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn" id="refreshBtn" title="立即检测" aria-label="立即检测">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M20 11a8 8 0 10-2.3 6.3M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="topbar-progress" id="progressBar" hidden><i></i></div>
+  <div class="offline-bar" id="offlineBar" hidden><i></i>与服务器连接中断，正在自动重连…</div>
+</header>
+
+<main class="page" id="page">
+
+  <!-- ============ 加速 ============ -->
+  <section class="view" id="view-accel">
+    <div class="hero">
+      <div class="hero-top">
+        <span class="hero-kicker"><i class="live-dot"></i>实时监测中</span>
+        <span class="hero-time" id="heroTime">—</span>
+      </div>
+      <h1 class="hero-title"><span id="statActive">—</span> <small>个镜像可用</small></h1>
+      <p class="hero-sub" id="heroSub">正在采集各镜像的响应与下载速度…</p>
+      <div class="hero-stats">
+        <div class="hs"><b id="statSpeed">—</b><span>平均速度</span></div>
+        <div class="hs"><b id="statLatency">—</b><span>平均延迟</span></div>
+        <div class="hs"><b id="statFast">—</b><span>极速镜像</span></div>
+        <div class="hs"><b id="statRemoved">—</b><span>已剔除</span></div>
+      </div>
+      <div class="contrib-head">
+        <span>镜像健康矩阵</span>
+        <span class="contrib-sum" id="contribSum">—</span>
+      </div>
+      <div class="contrib" id="contrib"></div>
+      <div class="contrib-cap" id="contribCap">一格代表一个镜像，点按查看当前状态</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head card-head-row">
+        <div class="card-head-main">
+          <h2>加速任意链接</h2>
+          <span class="hint">粘贴 GitHub 链接，自动生成加速地址</span>
+        </div>
+        <button class="rel-chip" id="relSwitch" role="switch" aria-checked="false" title="填入仓库名后自动列出最新 Releases">
+          <i></i><span>Releases</span>
+        </button>
+      </div>
+      <div class="input-row">
+        <input id="linkInput" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="https://github.com/owner/repo/releases/download/…" aria-label="GitHub 链接">
+        <button class="btn-primary" id="genBtn">生成</button>
+      </div>
+      <div class="chips" id="sampleChips">
+        <button class="chip" data-sample="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe">Release 附件</button>
+        <button class="chip" data-sample="https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore">raw 文件</button>
+        <button class="chip" data-sample="https://github.com/sindresorhus/is">仓库主页</button>
+      </div>
+      <div id="relList" class="rel-list" hidden></div>
+      <div id="genResult" class="gen-result" hidden></div>
+    </div>
+
+    <div class="section-head">
+      <h2>当前最快</h2>
+      <button class="link-btn" data-goto="mirrors">全部镜像 →</button>
+    </div>
+    <div id="topMirrors" class="top-list"></div>
+  </section>
+
+  <!-- ============ 镜像 ============ -->
+  <section class="view" id="view-mirrors" hidden>
+    <div class="toolbar">
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="6.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        <input id="searchInput" type="search" placeholder="搜索镜像域名" autocomplete="off" aria-label="搜索镜像">
+      </div>
+      <button class="icon-btn" id="probeBtn" title="用你的网络实测各镜像" aria-label="为你测速">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M13 3L5.5 13.2h5L10 21l7.5-10.2h-5L13 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="icon-btn" id="sortBtn" title="切换排序" aria-label="切换排序">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 7h13M4 12h9M4 17h5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="filters" id="filters">
+      <button class="filter active" data-filter="all">全部 <span data-c="all">0</span></button>
+      <button class="filter" data-filter="healthy">可用 <span data-c="healthy">0</span></button>
+      <button class="filter" data-filter="fast">极速 <span data-c="fast">0</span></button>
+      <button class="filter" data-filter="web">网页 <span data-c="web">0</span></button>
+      <button class="filter" data-filter="down">异常 <span data-c="down">0</span></button>
+      <button class="filter" data-filter="removed">已剔除 <span data-c="removed">0</span></button>
+    </div>
+    <div id="mirrorList" class="mirror-list"></div>
+    <div id="listEmpty" class="empty" hidden>
+      <p>没有匹配的镜像</p>
+    </div>
+  </section>
+
+  <!-- ============ 上报 ============ -->
+  <section class="view" id="view-report" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>上报镜像站</h2>
+        <span class="hint">提交后立即实测，通过审核会自动收录进镜像目录；未通过会说明原因</span>
+      </div>
+      <div class="kind-legend">
+        <div class="kl-item">
+          <b>文件加速型</b>
+          <span>Release / raw / 仓库归档 / git clone</span>
+        </div>
+        <div class="kl-item">
+          <b>代理访问型</b>
+          <span>代理 github.com 网页，供浏览器浏览</span>
+        </div>
+      </div>
+      <p class="kind-hint">两类能力会分别实测，通过任意一类即收录；两类都通过会同时加入两个列表。</p>
+      <div class="input-row">
+        <input id="reportInput" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="https://ghproxy.example.com/" aria-label="镜像地址">
+        <button class="btn-primary" id="reportBtn">提交</button>
+      </div>
+      <div id="reportResult" class="report-result" hidden></div>
+      <p class="quota-line" id="quotaLine"></p>
+      <div class="report-tips">
+        <p>收录标准</p>
+        <ul>
+          <li><b>文件加速</b>：<code>镜像地址 + 原始 GitHub 链接</code> 能返回正确文件内容，速度不低于 280 KB/s</li>
+          <li><b>网页代理</b>：<code>镜像地址 + github.com/owner/repo</code> 能返回真实仓库页面</li>
+          <li>两项满足任一即可收录；都满足会标记为「文件加速 + 网页代理」</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" id="reportSummary">
+      <div class="card-head">
+        <h2>上报汇总</h2>
+        <span class="hint" id="reportSummaryHint">全部提交累计</span>
+      </div>
+
+      <div class="nc-kpi">
+        <div class="nc-kpi-main">
+          <b id="rpTotal" class="nc-count">0</b>
+          <span>累计上报</span>
+        </div>
+        <div class="nc-kpi-main">
+          <b id="rpPassRate" class="nc-count">0%</b>
+          <span>审核通过率</span>
+        </div>
+      </div>
+
+      <div class="rp-split">
+        <div class="rp-split-item ok">
+          <b id="rpApproved" class="nc-count">0</b>
+          <span>已收录</span>
+        </div>
+        <div class="rp-split-item no">
+          <b id="rpRejected" class="nc-count">0</b>
+          <span>未通过</span>
+        </div>
+        <div class="rp-split-item">
+          <b id="rpHosts" class="nc-count">0</b>
+          <span>去重站点</span>
+        </div>
+      </div>
+
+      <div class="rp-kinds">
+        <div class="rp-kind-row">
+          <span>文件加速型</span>
+          <div class="rp-kind-bar"><i id="rpKindDl" style="width:0%"></i></div>
+          <b id="rpKindDlNum">0</b>
+        </div>
+        <div class="rp-kind-row">
+          <span>网页代理型</span>
+          <div class="rp-kind-bar"><i id="rpKindWeb" class="web" style="width:0%"></i></div>
+          <b id="rpKindWebNum">0</b>
+        </div>
+        <div class="rp-kind-row">
+          <span>两类皆可</span>
+          <div class="rp-kind-bar"><i id="rpKindBoth" class="both" style="width:0%"></i></div>
+          <b id="rpKindBothNum">0</b>
+        </div>
+      </div>
+
+      <div class="nc-trend">
+        <div class="nc-trend-head">
+          <span>近 7 天上报趋势</span>
+          <span class="nc-trend-legend"><i class="cl-good"></i>通过 <i class="cl-bad"></i>未通过</span>
+        </div>
+        <div class="nc-trend-chart" id="rpTrendChart"></div>
+      </div>
+    </div>
+
+    <div class="section-head">
+      <h2>最近上报</h2>
+      <span class="muted-note" id="reportStats"></span>
+    </div>
+    <div id="reportList" class="report-list"></div>
+  </section>
+
+  <!-- ============ 热榜 ============ -->
+  <section class="view" id="view-rank" hidden>
+    <div class="card rank-head">
+      <div class="rank-head-main">
+        <h2 id="rankTitle">本周高星项目</h2>
+        <p class="hint" id="rankWeek">正在统计本周 star 增长…</p>
+      </div>
+      <button class="act" id="rankRefresh">刷新</button>
+    </div>
+    <div class="seg" id="rankSeg">
+      <button class="seg-btn active" data-rank="week">本周增长</button>
+      <button class="seg-btn" data-rank="all">高星总榜</button>
+    </div>
+    <div class="rank-note" id="rankNote" hidden></div>
+    <div id="rankList" class="rank-list"></div>
+    <div class="pager" id="rankPager" hidden>
+      <button class="act" id="rankPrev">上一页</button>
+      <span class="pager-info" id="rankPageInfo">—</span>
+      <button class="act" id="rankNext">下一页</button>
+    </div>
+  </section>
+
+  <!-- ============ 服务状态 ============ -->
+  <section class="view" id="view-status" hidden>
+    <div class="status-hero" id="statusHero">
+      <div class="status-icon" id="statusIcon">✓</div>
+      <h1 id="statusTitle">正在读取服务状态…</h1>
+      <p id="statusSub">—</p>
+      <div class="status-uptime">
+        <b id="statusUptime">—</b>
+        <span>整体可用率</span>
+      </div>
+    </div>
+
+    <div class="card sys-card">
+      <div class="sys-head">
+        <div class="sys-head-main">
+          <h2>系统状态</h2>
+          <span class="hint" id="sysHint">按组件查看每日可用性</span>
+        </div>
+        <div class="seg seg-sm" id="statusSeg">
+          <button class="seg-btn active" data-view="hour">按小时</button>
+          <button class="seg-btn" data-view="day">按天</button>
+        </div>
+      </div>
+      <div id="statusComps" class="comp-list"></div>
+      <div class="sys-legend">
+        <span><i class="cl-ok"></i>正常</span>
+        <span><i class="cl-warn"></i>降级</span>
+        <span><i class="cl-bad"></i>异常</span>
+        <span><i class="cl-na"></i>无数据</span>
+      </div>
+    </div>
+
+    <div class="card crawl-card" id="crawlCard" hidden>
+      <div class="crawl-head">
+        <div class="crawl-head-main">
+          <h2>AI 自动爬取</h2>
+          <p class="hint" id="crawlMeta">—</p>
+        </div>
+        <span class="crawl-badge" id="crawlBadge">—</span>
+      </div>
+      <div class="crawl-sources" id="crawlSources"></div>
+      <div class="crawl-found" id="crawlFound"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>近期事件</h2>
+        <span class="hint">镜像收录、剔除与复检记录</span>
+      </div>
+      <div id="statusEvents" class="status-events"></div>
+    </div>
+  </section>
+
+  <!-- ============ 网络检测 ============ -->
+  <section class="view" id="view-check" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>网络检测</h2>
+        <span class="hint">检测你的出口 IP 与 GitHub 直连质量</span>
+      </div>
+
+      <div class="nc-ip">
+        <span class="nc-label">你的出口 IP</span>
+        <b id="ncIp">请点击开始检测</b>
+        <span class="nc-sub" id="ncSub">将测试到 GitHub 各域名的直连质量</span>
+      </div>
+
+      <div class="nc-actions">
+        <button class="btn-primary" id="ncRun">开始检测</button>
+        <button class="mini-btn nc-copy-btn" id="ncCopyIp" type="button" disabled>复制 IP</button>
+      </div>
+    </div>
+
+    <div class="card" id="ncStatsCard">
+      <div class="card-head">
+        <h2>检测统计</h2>
+        <span class="hint" id="ncStatsHint">全部访客累计</span>
+      </div>
+
+      <div class="nc-kpi">
+        <div class="nc-kpi-main">
+          <b id="ncStatChecks" class="nc-count">0</b>
+          <span>累计检测次数</span>
+        </div>
+        <div class="nc-kpi-main">
+          <b id="ncStatVisitors" class="nc-count">0</b>
+          <span>参与检测人数</span>
+        </div>
+      </div>
+
+      <div class="nc-donut-wrap">
+        <div class="nc-donut">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="nc-ring-bg" cx="60" cy="60" r="48"></circle>
+            <circle class="nc-ring-good" id="ncRingGood" cx="60" cy="60" r="48"></circle>
+            <circle class="nc-ring-warn" id="ncRingWarn" cx="60" cy="60" r="48"></circle>
+            <circle class="nc-ring-bad" id="ncRingBad" cx="60" cy="60" r="48"></circle>
+          </svg>
+          <div class="nc-donut-center">
+            <b id="ncStatRate" class="nc-count">0%</b>
+            <span>完整直连占比</span>
+          </div>
+        </div>
+        <div class="nc-donut-legend">
+          <div class="nc-leg-item">
+            <i class="cl-good"></i>
+            <span>完整直连</span>
+            <b id="ncLegGood">0</b>
+          </div>
+          <div class="nc-leg-item">
+            <i class="cl-warn"></i>
+            <span>部分可达</span>
+            <b id="ncLegWarn">0</b>
+          </div>
+          <div class="nc-leg-item">
+            <i class="cl-bad"></i>
+            <span>完全不通</span>
+            <b id="ncLegBad">0</b>
+          </div>
+        </div>
+      </div>
+
+      <div class="nc-mini">
+        <div class="nc-mini-item">
+          <span>今日检测</span>
+          <b id="ncTodayChecks" class="nc-count">0</b>
+        </div>
+        <div class="nc-mini-item">
+          <span>至少部分可达</span>
+          <b id="ncReachRate" class="nc-count">0%</b>
+        </div>
+        <div class="nc-mini-item">
+          <span>平均响应</span>
+          <b id="ncAvgMs" class="nc-count">0</b>
+        </div>
+      </div>
+
+      <div class="nc-trend">
+        <div class="nc-trend-head">
+          <span>近 7 天检测趋势</span>
+          <span class="nc-trend-legend"><i class="cl-good"></i>可直连 <i class="cl-bad"></i>不可直连</span>
+        </div>
+        <div class="nc-trend-chart" id="ncTrendChart"></div>
+      </div>
+    </div>
+
+    <div class="card" id="ncResultCard" hidden>
+      <div class="card-head">
+        <h2>直连质量</h2>
+        <span class="hint" id="ncVerdictHint">—</span>
+      </div>
+      <div class="nc-verdict" id="ncVerdict"></div>
+      <div class="nc-tests" id="ncTests"></div>
+      <div class="nc-advice" id="ncAdvice"></div>
+    </div>
+  </section>
+
+  <!-- ============ 仓库 / 网页 ============ -->
+  <section class="view" id="view-repo" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>GitHub 网页代理</h2>
+        <span class="hint">github.com 打不开时，在这里直接看仓库页面</span>
+      </div>
+      <div class="input-row">
+        <input id="repoInput" type="text" autocomplete="off" spellcheck="false"
+               placeholder="owner/repo 或仓库链接" aria-label="仓库">
+        <button class="btn-primary" id="repoBtn">打开</button>
+      </div>
+      <div class="chips">
+        <button class="chip" data-repo="sindresorhus/is">sindresorhus/is</button>
+        <button class="chip" data-repo="jqlang/jq">jqlang/jq</button>
+        <button class="chip" data-repo="github/gitignore">github/gitignore</button>
+      </div>
+    </div>
+
+    <div class="seg" id="modeSeg">
+      <button class="seg-btn active" data-mode="web">网页</button>
+      <button class="seg-btn" data-mode="files">文件列表</button>
+    </div>
+
+    <div class="web-wrap" id="webWrap" hidden>
+      <div class="web-bar">
+        <span class="web-via" id="webVia"><i class="live-dot"></i>代理中</span>
+        <a class="web-link" href="/web?u=https%3A%2F%2Fgithub.com" target="_self">GitHub 首页</a>
+        <a class="web-link" id="webOpen" href="#" target="_blank" rel="noopener">新窗口</a>
+      </div>
+      <iframe id="webFrame" title="GitHub 页面" loading="lazy"
+              referrerpolicy="no-referrer"></iframe>
+    </div>
+
+    <div id="repoState" class="repo-body"></div>
+  </section>
+
+</main>
+
+<nav class="dock" id="dock">
+  <button class="dock-btn active" data-view="accel">
+    <svg viewBox="0 0 24 24" width="20" height="20"><path d="M13 3L5 13.5h5.5L10 21l8-10.5h-5.5L13 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    <span>加速</span>
+  </button>
+  <button class="dock-btn" data-view="mirrors">
+    <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3.5" y="4.5" width="17" height="6" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="13.5" width="17" height="6" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    <span>镜像</span>
+  </button>
+  <button class="dock-btn" data-view="repo">
+    <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.6 12h16.8M12 3.6c2.4 2.3 3.6 5.2 3.6 8.4S14.4 18.1 12 20.4C9.6 18.1 8.4 15.2 8.4 12S9.6 5.9 12 3.6z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+    <span>网页</span>
+  </button>
+  <button class="dock-btn" data-view="rank">
+    <svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 20V11M12 20V5M17 20v-6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
+    <span>热榜</span>
+  </button>
+  <button class="dock-btn" data-view="report">
+    <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
+    <span>上报</span>
+  </button>
+  <button class="dock-btn" data-view="check">
+    <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 12.5l4.5 4.5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>检测</span>
+  </button>
+</nav>
+
+<!-- 详情抽屉 -->
+<div class="sheet-mask" id="sheetMask" hidden></div>
+<aside class="sheet" id="sheet" hidden aria-label="镜像详情">
+  <div class="sheet-handle"></div>
+  <div class="sheet-body" id="sheetBody"></div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<footer class="site-foot">
+  <div class="sf-main">
+    <div class="sf-brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="22" height="22"><path d="M9.5 10v12" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".5"/><circle cx="9.5" cy="9.6" r="3.4" fill="#3fb950"/><circle cx="9.5" cy="22.4" r="3.4" fill="currentColor" opacity=".42"/><path d="M9.5 16h5.6" stroke="#3fb950" stroke-width="3" stroke-linecap="round"/><path d="M18.6 11.4l6 4.6-6 4.6z" fill="currentColor"/></svg></span>
+      <strong>Github Go</strong>
+    </div>
+    <p class="sf-desc">
+      GitHub 加速镜像导航 —— 实时检测各加速站可用性与速度，失效自动剔除、恢复自动重新收录；内置网页代理、开源热榜与服务状态。
+    </p>
+  </div>
+
+  <nav class="sf-col" aria-label="快速链接">
+    <h3>快速链接</h3>
+    <button data-goto="accel">加速链接</button>
+    <button data-goto="mirrors">镜像目录</button>
+    <button data-goto="repo">网页代理</button>
+    <button data-goto="rank">开源热榜</button>
+    <button data-goto="report">上报镜像</button>
+    <button data-goto="status">服务状态</button>
+  </nav>
+
+  <nav class="sf-col" aria-label="开放数据">
+    <h3>开放数据</h3>
+    <a href="/api/public/catalog.json" target="_blank" rel="noopener">镜像目录快照（JSON）</a>
+    <a href="/api/trending?type=all" target="_blank" rel="noopener">高星总榜（JSON）</a>
+    <a href="/api/trending?type=week" target="_blank" rel="noopener">本周热榜（JSON）</a>
+  </nav>
+
+  <div class="sf-bottom">
+    <span>本站仅聚合公开的镜像站点并提供导航，不存储、不分发任何仓库内容；所有仓库与项目版权归原作者所有。</span>
+    <span>© 2026 Github Go</span>
+  </div>
+</footer>
+
+<script src="/app.js?v=20261131D"></script>
+</body>
+</html>
