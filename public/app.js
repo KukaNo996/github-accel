@@ -1519,7 +1519,10 @@ function renderStatus(s) {
     } else {
       const first = (h.components || [])[0];
       const covered = first ? first.cells.filter((d) => d.ratio != null).length : 0;
-      hint.textContent = `最近 ${h.hours || 24} 小时 · 已采集 ${covered} 个时段`;
+      // 0 个时段时说明归档还没产生，给出"正在累积"的说明，避免被误读成故障
+      hint.textContent = covered
+        ? `最近 ${h.hours || 24} 小时 · 已采集 ${covered} 个时段`
+        : `最近 ${h.hours || 24} 小时 · 归档累积中，完成一轮检测后自动填充`;
     }
   }
 
