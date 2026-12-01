@@ -1564,8 +1564,14 @@ function renderCrawl(d) {
   badge.textContent = added > 0 ? `+${added} 新镜像` : '暂无新增';
   badge.className = 'crawl-badge' + (added > 0 ? ' new' : '');
 
-  $('#crawlSources').innerHTML = sources
-    .slice(0, 6)
+  // 源数量随扩充增长，展示时优先列出可达且抓到节点的，
+  // 避免前 6 个里混着多个「失败」把有效来源挤出可视区。
+  const ordered = [...sources].sort((a, b) => {
+    const rank = (s) => (s.ok && s.found > 0 ? 0 : s.ok ? 1 : 2);
+    return rank(a) - rank(b);
+  });
+  $('#crawlSources').innerHTML = ordered
+    .slice(0, 10)
     .map(
       (s) =>
         `<span class="src-chip ${s.ok ? '' : 'bad'}"><i></i>${esc(s.label)}${
