@@ -72,24 +72,35 @@ test('小时归档保留上限为 7 天', () => {
   assert.ok(Object.keys(state.compHour).length <= 24 * 7);
 });
 
-test('启动缓冲期内引擎显示降级而非异常', () => {
+test('冷启动宽限期内旧时间戳不误报异常（沙箱休眠唤醒）', () => {
+  const old = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
   const snap = {
-    updatedAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString(), // 6 小时前的旧时间戳
-    lastFullAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
+    updatedAt: old, // 休眠前的旧时间戳
+    lastFullAt: old,
     round: 12,
-    stats: {},
+    stats: { healthy: 3 },
+    crawl: { lastAt: old, lastAdded: 2 },
   };
+  const tr = { week: { at: old, count: 120 }, all: { count: 400 } };
 
-  // 进程刚起 30 秒：应判为「启动后首轮检测进行中」，不是 down
-  const booting = status
-    .computeComponents({ snap, uptimeSec: 30 })
-    .find((c) => c.key === 'engine');
-  assert.equal(booting.status, 'degraded');
-  assert.match(booting.detail, /启动后首轮检测进行中/);
+  // 进程刚起 30 秒：旧时间戳来自休眠前快照，各组件都应按正常显示
+  const booting = status.computeComponents({ snap, trendStatus: tr, uptimeSec: 30 });
+  const engine = booting.find((c) => c.key === 'engine');
+  assert.equal(engine.status, 'operational');
+  assert.match(engine.detail, /休眠唤醒后等待首轮检测/);
+  assert.equal(booting.find((c) => c.key === 'crawler').status, 'operational');
+  assert.equal(booting.find((c) => c.key === 'trending').status, 'operational');
 
-  // 进程已运行 30 分钟仍无新检测：这时才算真的异常
+  // 无历史轮次时仍降级：确实是新装、从未检测过
+  const fresh = status.computeComponents({
+    snap: { stats: {} },
+    uptimeSec: 30,
+  });
+  assert.equal(fresh.find((c) => c.key === 'engine').status, 'degraded');
+
+  // 进程已持续运行 30 分钟仍无新检测：这时才算真的停摆
   const stale = status
-    .computeComponents({ snap, uptimeSec: 30 * 60 })
+    .computeComponents({ snap, trendStatus: tr, uptimeSec: 30 * 60 })
     .find((c) => c.key === 'engine');
   assert.equal(stale.status, 'down');
 });
