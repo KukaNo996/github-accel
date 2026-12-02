@@ -527,6 +527,15 @@ const server = http.createServer((req, res) => {
     return res.end('Bad Request');
   }
 
+  // 沙箱休眠唤醒后定时器不会自动补跑，把「有请求」当作唤醒信号：
+  // 数据陈旧就立即补一轮，让用户打开页面后几十秒内看到新数据，
+  // 而不是等下一个整点。内部有三重节流，不会放大检测频率。
+  try {
+    engine.wakeIfStale();
+  } catch (e) {
+    console.warn('[engine] 唤醒检查异常:', e && e.message);
+  }
+
   if (url.pathname.startsWith('/api/') || url.pathname === '/web') {
     handleApi(req, res, url).catch((e) => {
       console.error('[api]', e && e.message);

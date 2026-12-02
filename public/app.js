@@ -1490,7 +1490,9 @@ function renderStatus(s) {
         : (c.cells || [])
             .map((d) => {
               if (d.ratio == null) {
-                return `<i class="na" title="${esc(d.k)} 时 · 该小时无采集数据"></i>`;
+                // 空白格 = 该小时没有进程在跑（沙箱休眠），不是检测失败。
+                // 明说原因，否则用户会以为是服务挂了。
+                return `<i class="na" title="${esc(d.k)} 时 · 服务休眠未运行，该时段未采集"></i>`;
               }
               return `<i class="${clsOf(d.ratio)}" title="${esc(d.k)} 时 · ${Math.round(d.ratio * 100)}%${
                 d.samples ? ' · ' + d.samples + ' 次检测' : ''
@@ -1519,10 +1521,16 @@ function renderStatus(s) {
     } else {
       const first = (h.components || [])[0];
       const covered = first ? first.cells.filter((d) => d.ratio != null).length : 0;
-      // 0 个时段时说明归档还没产生，给出"正在累积"的说明，避免被误读成故障
-      hint.textContent = covered
-        ? `最近 ${h.hours || 24} 小时 · 已采集 ${covered} 个时段`
-        : `最近 ${h.hours || 24} 小时 · 归档累积中，完成一轮检测后自动填充`;
+      const span = h.hours || 24;
+      // 有缺口时把原因写清楚：空白格来自服务休眠（无访问期间进程被回收），
+      // 不是检测失败。补一句「访问即补采」让用户知道打开页面就会补上当前时段。
+      if (!covered) {
+        hint.textContent = `最近 ${span} 小时 · 归档累积中，完成一轮检测后自动填充`;
+      } else if (covered < span) {
+        hint.textContent = `最近 ${span} 小时 · 已采集 ${covered} 个时段（其余时段服务休眠未运行）`;
+      } else {
+        hint.textContent = `最近 ${span} 小时 · 已采集 ${covered} 个时段`;
+      }
     }
   }
 
