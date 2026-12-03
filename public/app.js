@@ -715,14 +715,14 @@ function normalizeGithubUrl(raw) {
   return 'https://' + v;
 }
 
-function generate() {
-  const raw = $('#linkInput').value;
+function generate(urlOverride, opts = {}) {
+  const raw = urlOverride != null ? urlOverride : $('#linkInput').value;
   const url = normalizeGithubUrl(raw);
   const box = $('#genResult');
   if (!url) {
     box.hidden = false;
     box.innerHTML = `<div class="gen-note">请先粘贴一个 GitHub 链接，例如 <code>https://github.com/jqlang/jq</code></div>`;
-    return;
+    return { ok: false, reason: '请先粘贴一个 GitHub 链接' };
   }
 
   const localMode = S.sort === 'local' && probeFresh();
@@ -743,7 +743,7 @@ function generate() {
   box.hidden = false;
   if (!hosts.length) {
     box.innerHTML = `<div class="gen-note">当前没有可用镜像，请稍后再试（系统每 8 分钟自动复检）。</div>`;
-    return;
+    return { ok: false, reason: '当前没有可用镜像，请稍后再试' };
   }
 
   box.innerHTML =
@@ -769,7 +769,9 @@ function generate() {
   $$('[data-copy-url]', box).forEach((b) => b.addEventListener('click', () => copy(b.dataset.copyUrl, '已复制加速链接')));
   $$('[data-open-url]', box).forEach((b) => b.addEventListener('click', () => window.open(b.dataset.openUrl, '_blank', 'noopener')));
 
-  if (relOn) loadReleases();
+  if (relOn && !opts.fromAsset) loadReleases();
+
+  return { ok: true, url, best: hosts[0].baseUrl.replace(/\/+$/, '') + '/' + url };
 }
 
 /* ================= Releases 列表 ================= */
@@ -811,14 +813,15 @@ async function loadReleases() {
     const r = await fetch('/api/releases?repo=' + encodeURIComponent(full), { cache: 'no-store' });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || '获取失败');
-    if (!j.items.length) {
+    if (!Array.isArray(j.items) || !j.items.length) {
       box.innerHTML = `<div class="rel-empty">${esc(full)} 暂无公开的 Release</div>`;
       return;
     }
 
     box.innerHTML = j.items
-      .map(
-        (rel) => `
+      .map((rel) => {
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        return `
       <div class="rel-item">
         <div class="rel-head">
           <b>${esc(rel.tag)}</b>
@@ -826,35 +829,80 @@ async function loadReleases() {
         </div>
         <div class="rel-assets">
           ${
-            rel.assets.length
-              ? rel.assets
+            assets.length
+              ? assets
                   .map(
-                    (a) =>
-                      `<button class="rel-asset" data-url="${esc(a.url)}"><span class="an">${esc(
-                        a.name
-                      )}</span><span class="as">${fmtSize(a.size)}</span></button>`
+                    (a) => `
+              <div class="rel-asset" role="button" tabindex="0" data-url="${esc(a.url || '')}" data-name="${esc(a.name || '')}">
+                <span class="an">${esc(a.name || '未命名附件')}</span>
+                <span class="as">${fmtSize(a.size)}</span>
+                <button class="rel-dl" type="button" tabindex="-1" aria-label="下载 ${esc(a.name || '附件')}">下载</button>
+              </div>`
                   )
                   .join('')
               : '<div class="rel-empty" style="padding:9px 11px">该版本没有附件</div>'
           }
         </div>
-      </div>`
-      )
-      .join('');
-
-    $$('.rel-asset', box).forEach((b) =>
-      b.addEventListener('click', () => {
-        $('#linkInput').value = b.dataset.url;
-        generate();
-        toast('已生成该附件的加速地址');
+      </div>`;
       })
-    );
+      .join('');
   } catch (e) {
     box.innerHTML = `<div class="rel-empty">${esc(e.message)}</div>`;
   }
 }
 
-$('#genBtn').addEventListener('click', generate);
+/* 整行与行尾「下载」按钮共用同一处理逻辑：
+   生成该附件的加速地址后直接打开下载，并在下方保留完整镜像列表 */
+function downloadReleaseAsset(row) {
+  if (!row || row.classList.contains('is-downloading')) return;
+
+  const url = row.dataset.url || '';
+  const name = row.dataset.name || '附件';
+  if (!url) {
+    toast('该附件缺少下载地址');
+    return;
+  }
+
+  $('#linkInput').value = url;
+  const res = generate(url, { fromAsset: true });
+  if (!res || !res.ok) {
+    toast(res?.reason || '加速地址生成失败，请稍后重试');
+    return;
+  }
+
+  row.classList.add('is-downloading');
+  setTimeout(() => row.classList.remove('is-downloading'), 1200);
+
+  const win = window.open(res.best, '_blank');
+  if (win) {
+    try {
+      win.opener = null;
+    } catch {
+      /* 跨域时忽略 */
+    }
+    toast(`正在下载 ${name}`);
+  } else {
+    toast('新窗口被浏览器拦截，加速地址已生成，请在下方结果中手动打开');
+    $('#genResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+const relListBox = $('#relList');
+relListBox.addEventListener('click', (e) => {
+  const row = e.target.closest('.rel-asset');
+  if (!row) return;
+  e.preventDefault();
+  downloadReleaseAsset(row);
+});
+relListBox.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const row = e.target.closest('.rel-asset');
+  if (!row) return;
+  e.preventDefault();
+  downloadReleaseAsset(row);
+});
+
+$('#genBtn').addEventListener('click', () => generate());
 $('#linkInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') generate();
 });
