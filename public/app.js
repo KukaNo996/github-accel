@@ -1316,6 +1316,16 @@ function compactNum(n) {
   return String(n);
 }
 
+/** 两次快照是否等价：同一更新时间且条目数、首尾一致，即视为同一份数据 */
+function sameRankSnapshot(a, b) {
+  if (!a || !b) return false;
+  const ai = Array.isArray(a.items) ? a.items : [];
+  const bi = Array.isArray(b.items) ? b.items : [];
+  if (a.at !== b.at || ai.length !== bi.length) return false;
+  if (ai.length === 0) return true;
+  return ai[0].fullName === bi[0].fullName && ai[ai.length - 1].fullName === bi[bi.length - 1].fullName;
+}
+
 /** 拉取某一页；force 时跳过本地缓存 */
 async function loadRank(tab, page, force) {
   const listEl = $('#rankList');
@@ -1329,24 +1339,30 @@ async function loadRank(tab, page, force) {
   const skeleton = () => Array.from({ length: 5 }, () => '<div class="skel" style="height:96px"></div>').join('');
 
   let painted = false;
+  let cachedData = null;
   if (!force && p === 1) {
     try {
       const ls = localStorage.getItem(rankKey(tab));
       if (ls) {
-        renderRank(JSON.parse(ls), { cached: true }, tab);
+        cachedData = JSON.parse(ls);
+        // 缓存先出内容但不播入场动画：网络返回后若数据有变还要再绘一次，
+        // 两次动画会让人误以为页面被刷新了两遍。
+        renderRank(cachedData, { cached: true }, tab, false);
         painted = true;
       }
     } catch {
       /* 缓存损坏则忽略 */
     }
   }
-  if (!painted) listEl.innerHTML = skeleton();
+  if (!painted) {
+    listEl.innerHTML = skeleton();
+    $('#rankPager').hidden = true;
+  }
 
   if (btn) {
     btn.disabled = true;
     btn.textContent = '加载中…';
   }
-  $('#rankPager').hidden = true;
 
   try {
     const qs = `type=${tab}&page=${p}&pageSize=${PAGE_SIZE}${force ? '&refresh=1' : ''}`;
@@ -1368,6 +1384,8 @@ async function loadRank(tab, page, force) {
         /* 存储满时忽略 */
       }
     }
+    // 与缓存等价就不再重绘，避免同一份内容被整体替换两次。
+    if (!force && painted && sameRankSnapshot(cachedData, j.data)) return;
     renderRank(j.data, j, tab);
   } catch (e) {
     if (!painted) listEl.innerHTML = `<div class="err-box"><b>网络异常</b><br>${esc(e.message)}</div>`;
@@ -1379,7 +1397,7 @@ async function loadRank(tab, page, force) {
   }
 }
 
-function renderRank(d, meta, tab) {
+function renderRank(d, meta, tab, animate = true) {
   if (!d) return;
 
   const weekEl = $('#rankWeek');
@@ -1421,8 +1439,9 @@ function renderRank(d, meta, tab) {
         tab === 'all'
           ? `<span class="r-stars">★ ${compactNum(it.stars)}</span>`
           : `<span class="r-delta">+${Number(it.weekDelta).toLocaleString('en-US')}</span>`;
+      const anim = animate ? ` style="animation-delay:${Math.min(i * 20, 160)}ms"` : '';
       return `
-      <article class="rank-item" style="animation-delay:${Math.min(i * 20, 160)}ms">
+      <article class="rank-item${animate ? '' : ' no-anim'}"${anim}>
         <div class="r-top">
           <span class="r-no">${it.rank}</span>
           <div class="r-main">

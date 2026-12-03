@@ -1760,6 +1760,8 @@ html[data-theme="light"] .filter.active span { background: rgba(0, 0, 0, 0.12); 
   padding: 13px 14px;
   animation: fadeUp 0.3s both;
 }
+/* 缓存首绘不播动画：避免随后网络数据重绘时动画再播一遍 */
+.rank-item.no-anim { animation: none; }
 
 .r-top { display: flex; align-items: flex-start; gap: 10px; }
 
