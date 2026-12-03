@@ -186,11 +186,40 @@ $('#themeBtn').addEventListener('click', () => {
 
 /* ================= 视图切换 ================= */
 function switchView(view) {
+  if (!view) return;
   S.view = view;
   $$('.view').forEach((v) => (v.hidden = v.id !== 'view-' + view));
   $$('.dock-btn, .topnav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+
+  const mb = $('#moreBtn');
+  const mm = $('#moreMenu');
+  if (mb && mm) {
+    const inMore = ['report', 'check', 'status', 'monitor'].includes(view);
+    mb.classList.toggle('active', inMore);
+    $$('#moreMenu [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    mm.hidden = true;
+    mb.setAttribute('aria-expanded', 'false');
+  }
+
+  const dmb = $('#dockMoreBtn');
+  if (dmb) {
+    dmb.classList.toggle('active', ['guide', 'monitor', 'report', 'check', 'status'].includes(view));
+    const ds = $('#dockSheet');
+    if (ds) ds.hidden = true;
+    dmb.setAttribute('aria-expanded', 'false');
+  }
   // 网页代理是全屏浏览区域，离开该视图时恢复站点页脚
   if (view !== 'repo') document.documentElement.classList.remove('web-mode');
+  // 路由动画只在说明页可见时运行，避免首屏与页面切换时占用主线程
+  const routeSvg = $('.route-svg');
+  if (routeSvg) {
+    try {
+      if (view === 'guide') routeSvg.unpauseAnimations();
+      else routeSvg.pauseAnimations();
+    } catch {
+      /* 不支持时忽略 */
+    }
+  }
   window.scrollTo({ top: 0, behavior: 'auto' });
   if (view === 'rank' && !rankLoaded[rankTab]) {
     rankLoaded[rankTab] = true;
@@ -202,9 +231,271 @@ function switchView(view) {
   }
   if (view === 'status') loadStatus();
   if (view === 'check') loadNcStats();
+  if (view === 'monitor') loadMonitor();
+  syncMonitorTimer();
 }
 
-$$('.dock-btn, .topnav-btn').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+/* ================= 代理监控 ================= */
+let monTimer = null;
+
+const MON_ICON_WEB =
+  '<svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 12h15M12 4.5c2 2 3 4.5 3 7.5s-1 5.5-3 7.5c-2-2-3-4.5-3-7.5s1-5.5 3-7.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+const MON_ICON_FILE =
+  '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M7 3h7l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function monRate(ok, total) {
+  return total ? Math.round((ok / total) * 1000) / 10 : 0;
+}
+
+function renderMonitor(health, stats, logs) {
+  const t = (stats && stats.totals) || {};
+  const lat = (stats && stats.latency) || {};
+  const kbox = $('#monKpis');
+  if (kbox) {
+    const kpis = [
+      ['总请求', t.total || 0],
+      ['成功率', monRate(t.ok, t.total) + '%'],
+      ['P95 延迟', (lat.p95Ms || 0) + ' ms'],
+      ['传输流量', fmtSize(t.bytes || 0)],
+      ['重试次数', t.retries || 0],
+      ['熔断次数', t.circuits || 0],
+    ];
+    kbox.innerHTML = kpis
+      .map(([k, v]) => `<div class="mon-kpi"><span>${k}</span><b>${v}</b></div>`)
+      .join('');
+  }
+
+  const hbox = $('#monHealth');
+  if (hbox) {
+    const web = (health && health.web) || {};
+    const file = (health && health.file) || {};
+    const circuits = (health && health.circuits) || [];
+    hbox.innerHTML =
+      `<div class="mon-health-row"><span class="mon-ico web">${MON_ICON_WEB}</span><div class="mon-main"><div class="mon-line"><span>网页代理</span><b>${
+        web.available || 0
+      }</b></div><small>极速 ${web.fast || 0} · 可用 ${web.ok || 0} · 低速 ${web.slow || 0}</small></div></div>` +
+      `<div class="mon-health-row"><span class="mon-ico file">${MON_ICON_FILE}</span><div class="mon-main"><div class="mon-line"><span>文件加速</span><b>${
+        file.available || 0
+      }</b></div><small>极速 ${file.fast || 0} · 可用 ${file.ok || 0} · 低速 ${file.slow || 0}</small></div></div>` +
+      (circuits.length
+        ? circuits
+            .map(
+              (c) =>
+                `<div class="mon-circuit"><code>${esc(c.host)}</code><span>${esc(c.lastError || '')}</span></div>`
+            )
+            .join('')
+        : '') +
+      `<div class="mon-foot"><span>熔断 ${circuits.length} 个</span><span>引擎数据 ${
+        health && health.engineUpdatedAt ? relTime(health.engineUpdatedAt) : '未知'
+      }</span></div>`;
+  }
+
+  const tbox = $('#monTypes');
+  if (tbox) {
+    const bt = (stats && stats.byType) || {};
+    const row = (label, v, cls) => {
+      const d = v || {};
+      const total = d.total || 0;
+      const ok = d.ok || 0;
+      const avg = total ? Math.round((d.ms || 0) / total) : 0;
+      const pct = total ? Math.round((ok / total) * 100) : 0;
+      return (
+        `<div class="mon-type-row"><span class="mon-ico ${cls}">${
+          cls === 'file' ? MON_ICON_FILE : MON_ICON_WEB
+        }</span><div class="mon-main"><div class="mon-line"><span>${label}</span><b>${avg} ms</b></div><small>${total} 次 · 成功 ${ok} · 失败 ${
+          d.fail || 0
+        }</small></div></div>` +
+        `<div class="mon-bar ${cls}"><i style="width:${pct}%"></i></div>`
+      );
+    };
+    tbox.innerHTML =
+      row('网页', bt.web, 'web') +
+      row('文件', bt.file, 'file') +
+      '<div class="mon-hint">数据为当前进程内统计，重启后归零。</div>';
+  }
+
+  const hb = $('#monHosts');
+  if (hb) {
+    const hosts = (stats && stats.byHost) || [];
+    hb.innerHTML = hosts.length
+      ? `<thead><tr><th>镜像</th><th>请求</th><th>成功</th><th>失败</th><th>平均耗时</th></tr></thead><tbody>${hosts
+          .map(
+            (h) =>
+              `<tr><td><code>${esc(h.host)}</code></td><td>${h.total}</td><td>${h.ok}</td><td>${h.fail}</td><td>${h.avgMs} ms</td></tr>`
+          )
+          .join('')}</tbody>`
+      : '<tbody><tr><td class="mon-empty">暂无请求记录</td></tr></tbody>';
+  }
+
+  const lbox = $('#monLogs');
+  if (lbox) {
+    const items = (logs && logs.items) || [];
+    if (logs && logs.ok === false) {
+      lbox.innerHTML = `<div class="mon-empty">${esc(logs.error || '日志不可用')}</div>`;
+    } else if (!items.length) {
+      lbox.innerHTML = '<div class="mon-empty">暂无日志，访问一次 /p 后即可看到记录</div>';
+    } else {
+      lbox.innerHTML = items
+        .slice()
+        .reverse()
+        .map((x) => {
+          const d = new Date(x.at);
+          const time = Number.isNaN(d.getTime())
+            ? '—'
+            : d.toLocaleTimeString('zh-CN', { hour12: false });
+          return `<div class="mon-log"><span class="ml-time">${time}</span><span class="ml-type">${
+            x.type === 'file' ? '文件' : '网页'
+          }</span><span class="ml-target" title="${esc(x.target)}">${esc(x.target)}</span><span class="ml-host">${esc(
+            x.host || '—'
+          )}</span><span class="ml-ms">${x.ms} ms</span><span class="ml-status ${
+            x.ok ? 'ok' : 'fail'
+          }">${x.ok ? '成功' : '失败'}</span></div>`;
+        })
+        .join('');
+    }
+    const cnt = $('#monLogCount');
+    if (cnt) cnt.textContent = items.length ? `最近 ${items.length} 条` : '';
+  }
+
+  const upd = $('#monUpdated');
+  if (upd) upd.textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+async function loadMonitor() {
+  const upd = $('#monUpdated');
+  if (upd) upd.textContent = '正在刷新…';
+  try {
+    const [h, s, l] = await Promise.all([
+      fetch('/api/proxy/health', { cache: 'no-store' }).then((r) => r.json()),
+      fetch('/api/proxy/stats', { cache: 'no-store' }).then((r) => r.json()),
+      fetch('/api/proxy/logs?limit=50', { cache: 'no-store' }).then((r) => r.json()),
+    ]);
+    renderMonitor(h, s, l);
+  } catch (e) {
+    if (upd) upd.textContent = '读取失败：' + (e.message || '网络错误');
+  }
+}
+
+function stopMonitorTimer() {
+  if (monTimer) {
+    clearInterval(monTimer);
+    monTimer = null;
+  }
+}
+
+function syncMonitorTimer() {
+  stopMonitorTimer();
+  const auto = $('#monAuto');
+  if (S.view === 'monitor' && (!auto || auto.checked)) {
+    monTimer = setInterval(loadMonitor, 10000);
+  }
+}
+
+$('#monRefresh')?.addEventListener('click', loadMonitor);
+$('#monAuto')?.addEventListener('change', syncMonitorTimer);
+
+$$('.dock-btn, .topnav-btn, [data-guide-entry], #moreMenu [data-view], #dockSheet [data-view]').forEach((b) =>
+  b.addEventListener('click', () => switchView(b.dataset.view))
+);
+
+/* 移动端「更多」面板 */
+const dockMoreBtn = $('#dockMoreBtn');
+const dockSheet = $('#dockSheet');
+if (dockMoreBtn && dockSheet) {
+  dockMoreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    dockSheet.hidden = !dockSheet.hidden;
+    dockMoreBtn.setAttribute('aria-expanded', String(!dockSheet.hidden));
+  });
+  document.addEventListener('click', (e) => {
+    if (!dockSheet.hidden && !e.target.closest('.dock-sheet') && !e.target.closest('#dockMoreBtn')) {
+      dockSheet.hidden = true;
+      dockMoreBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+  $$('#dockSheet [data-view]').forEach((b) =>
+    b.addEventListener('click', () => {
+      dockSheet.hidden = true;
+      dockMoreBtn.setAttribute('aria-expanded', 'false');
+    })
+  );
+}
+
+/* 顶栏「更多」菜单 */
+const moreBtn = $('#moreBtn');
+const moreMenu = $('#moreMenu');
+if (moreBtn && moreMenu) {
+  moreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    moreMenu.hidden = !moreMenu.hidden;
+    moreBtn.setAttribute('aria-expanded', String(!moreMenu.hidden));
+  });
+  document.addEventListener('click', (e) => {
+    if (!moreMenu.hidden && !e.target.closest('.topnav-more')) {
+      moreMenu.hidden = true;
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !moreMenu.hidden) {
+      moreMenu.hidden = true;
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+/* ================= 代理路由说明 ================= */
+function proxyGuideHref(target, mode) {
+  const share = new URLSearchParams(location.search).get('sharecode');
+  const q = new URLSearchParams();
+  if (share) q.set('sharecode', share);
+  if (target) q.set('u', target);
+  if (mode) q.set('mode', mode);
+  return '/p?' + q.toString();
+}
+
+(function initGuide() {
+  const share = new URLSearchParams(location.search).get('sharecode');
+  const base = location.origin + '/p' + (share ? '?sharecode=' + encodeURIComponent(share) : '');
+  const baseEl = $('#proxyBase');
+  if (baseEl) baseEl.textContent = base;
+
+  const copyBtn = $('#proxyCopy');
+  if (copyBtn) copyBtn.addEventListener('click', () => copy(base, '代理地址已复制'));
+
+  const hint = $('#proxyHint');
+  if (hint) {
+    hint.innerHTML = `在地址后追加 <code>${share ? '&' : '?'}u=目标地址</code>。网页请求返回重写后的页面；文件请求默认 302 到最优镜像，加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。`;
+  }
+
+  $$('.guide-code[data-target]').forEach((a) => {
+    const mode = a.dataset.mode || '';
+    a.setAttribute('href', proxyGuideHref(a.dataset.target, mode));
+    a.textContent =
+      '/p?u=' + a.dataset.target + (mode ? '&mode=' + mode : '') + (share ? '&sharecode=' + share : '');
+  });
+
+  $$('[data-guide-copy]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.guide-card');
+      const link = card && card.querySelector('.guide-code');
+      const href = link && link.getAttribute('href');
+      copy(href ? new URL(href, location.origin).toString() : base, '链接已复制');
+    });
+  });
+
+  const routeSvg = $('.route-svg');
+  if (routeSvg) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || S.view !== 'guide') {
+      try {
+        routeSvg.pauseAnimations();
+      } catch {
+        /* 不支持时保持静态 */
+      }
+    }
+  }
+})();
 $$('[data-goto]').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.goto)));
 
 /* ================= 数据拉取 ================= */
@@ -763,6 +1054,16 @@ function normalizeGithubUrl(raw) {
   return 'https://' + v;
 }
 
+/** 区分「文件下载」与「网页访问」：Release 附件、raw、归档与常见二进制后缀视为文件 */
+function isFileTarget(url) {
+  const u = String(url || '');
+  if (/\/releases\/download\//i.test(u)) return true;
+  if (/\/archive\/refs\/(heads|tags)\//i.test(u)) return true;
+  if (/raw\.githubusercontent\.com\//i.test(u)) return true;
+  if (/^https?:\/\/[^/]+\/[^/]+\/[^/]+\/raw\//i.test(u)) return true;
+  return /\.(zip|tar|gz|tgz|bz2|xz|7z|rar|exe|msi|dmg|pkg|deb|rpm|apk|jar|whl|iso|bin|pdf|png|jpe?g|gif|svg|webp|ico|mp4|webm|mp3|wav|woff2?|ttf|otf)(\?|#|$)/i.test(u);
+}
+
 function generate(urlOverride, opts = {}) {
   const raw = urlOverride != null ? urlOverride : $('#linkInput').value;
   const url = normalizeGithubUrl(raw);
@@ -772,6 +1073,8 @@ function generate(urlOverride, opts = {}) {
     box.innerHTML = `<div class="gen-note">请先粘贴一个 GitHub 链接，例如 <code>https://github.com/jqlang/jq</code></div>`;
     return { ok: false, reason: '请先粘贴一个 GitHub 链接' };
   }
+
+  const fileTarget = isFileTarget(url);
 
   const localMode = S.sort === 'local' && probeFresh();
   const hosts = activeHosts()
@@ -800,6 +1103,8 @@ function generate(urlOverride, opts = {}) {
       .map((h, i) => {
         const full = h.baseUrl.replace(/\/+$/, '') + '/' + url;
         const short = full.replace(/^https:\/\//, '');
+        // 网页类目标优先走镜像网页代理；镜像不支持时回落到站内 /web 代理
+        const actionUrl = fileTarget ? full : h.webOk ? h.baseUrl + url : '/web?u=' + encodeURIComponent(url);
         return `
         <div class="gen-row" style="animation-delay:${i * 30}ms">
           <span class="g-idx">${i + 1}</span>
@@ -809,7 +1114,7 @@ function generate(urlOverride, opts = {}) {
           </div>
           <span class="g-speed">${speedText(h.speedBps)}</span>
           <button class="mini-btn" data-copy-url="${esc(full)}">复制</button>
-          <button class="mini-btn accent" data-open-url="${esc(full)}">${h.webOk ? '打开' : '下载'}</button>
+          <button class="mini-btn accent" data-open-url="${esc(actionUrl)}">${fileTarget ? '下载' : '打开'}</button>
         </div>`;
       })
       .join('');
@@ -1130,20 +1435,90 @@ function renderRepo(meta, tree) {
         ${shown
           .map(
             (f) => `
-          <button class="file-row" data-path="${esc(f.path)}">
+          <div class="file-row" role="button" tabindex="0" data-path="${esc(f.path)}">
             <svg viewBox="0 0 24 24" width="15" height="15"><path d="M7 3h7l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
             <span class="fname">${esc(f.path)}</span>
             <span class="fsize">${fmtSize(f.size)}</span>
-          </button>`
+            <button class="file-dl" type="button" data-path="${esc(f.path)}" aria-label="下载 ${esc(f.path)}">下载</button>
+          </div>`
           )
           .join('') || '<div class="empty">未找到文件</div>'}
       </div>
     </div>
     <div id="codeSlot"></div>`;
 
-  $$('#fileList .file-row').forEach((row) =>
-    row.addEventListener('click', () => loadFile(meta, row.dataset.path))
+  $$('#fileList .file-row').forEach((row) => {
+    const open = () => loadFile(meta, row.dataset.path);
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('.file-dl')) return;
+      open();
+    });
+    row.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.target.closest('.file-dl')) return;
+      e.preventDefault();
+      open();
+    });
+  });
+  $$('#fileList .file-dl').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      downloadRepoFile(meta, btn.dataset.path, btn);
+    })
   );
+}
+
+/** 下载单个仓库文件：服务端流式转发，前端以 Blob 落盘，失败可提示原因 */
+async function downloadRepoFile(meta, path, btn) {
+  if (!meta || !path) {
+    toast('文件路径无效');
+    return;
+  }
+  const name = path.split('/').pop() || '文件';
+  const label = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '下载中';
+  }
+  try {
+    const u =
+      '/api/repo/download?repo=' +
+      encodeURIComponent(meta.full) +
+      '&branch=' +
+      encodeURIComponent(meta.branch || 'main') +
+      '&path=' +
+      encodeURIComponent(path);
+    const r = await fetch(u, { cache: 'no-store' });
+    if (!r.ok) {
+      let msg = '下载失败，请稍后重试';
+      try {
+        const j = await r.json();
+        msg = j.error || msg;
+      } catch {
+        /* 非 JSON 错误响应 */
+      }
+      throw new Error(msg);
+    }
+    const blob = await r.blob();
+    if (!blob.size) throw new Error('文件内容为空');
+    const obj = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = obj;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(obj), 5000);
+    toast(`已下载 ${name}`);
+  } catch (e) {
+    toast(e.message || '下载失败，请稍后重试');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = label || '下载';
+    }
+  }
 }
 
 async function loadFile(meta, path) {

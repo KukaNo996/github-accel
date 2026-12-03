@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0a0c11">
 <meta name="description" content="Github Go —— GitHub 加速镜像导航：实时监测加速站可用性与速度，自动剔除失效镜像，内置网页代理与开源榜单。">
 <title>Github Go · GitHub 加速镜像导航</title>
-<link rel="stylesheet" href="/style.css?v=20261131K">
+<link rel="stylesheet" href="/style.css?v=20261131AC">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230d1117'/><path d='M9.5 10v12' stroke='%238b949e' stroke-width='3' stroke-linecap='round'/><circle cx='9.5' cy='9.6' r='3.4' fill='%233fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='%23484f58'/><path d='M9.5 16h5.6' stroke='%233fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='%23e6edf3'/></svg>">
 </head>
 <body>
@@ -24,10 +24,21 @@
       <button class="topnav-btn active" data-view="accel">加速</button>
       <button class="topnav-btn" data-view="mirrors">镜像</button>
       <button class="topnav-btn" data-view="repo">网页</button>
+      <button class="topnav-btn" data-view="guide">代理</button>
       <button class="topnav-btn" data-view="rank">热榜</button>
-      <button class="topnav-btn" data-view="report">上报</button>
-      <button class="topnav-btn" data-view="check">检测</button>
-      <button class="topnav-btn" data-view="status">状态</button>
+      <button class="topnav-btn topnav-extra" data-view="monitor">监控</button>
+      <button class="topnav-btn topnav-extra" data-view="report">上报</button>
+      <button class="topnav-btn topnav-extra" data-view="check">检测</button>
+      <button class="topnav-btn topnav-extra" data-view="status">状态</button>
+      <div class="topnav-more">
+        <button class="topnav-btn" id="moreBtn" aria-haspopup="menu" aria-expanded="false">更多 <i>▾</i></button>
+        <div class="more-menu" id="moreMenu" role="menu" hidden>
+          <button data-view="monitor" role="menuitem">运行监控</button>
+          <button data-view="report" role="menuitem">上报镜像</button>
+          <button data-view="check" role="menuitem">网络检测</button>
+          <button data-view="status" role="menuitem">服务状态</button>
+        </div>
+      </div>
     </nav>
     <div class="topbar-actions">
       <button class="icon-btn" id="themeBtn" title="切换主题" aria-label="切换主题">
@@ -429,6 +440,11 @@
       </div>
     </div>
 
+    <button class="guide-entry" data-guide-entry data-view="guide">
+      <span><b>统一代理路由</b> · 一个地址完成网页访问与文件下载</span>
+      <span>查看用法 →</span>
+    </button>
+
     <div class="seg" id="modeSeg">
       <button class="seg-btn active" data-mode="web">网页</button>
       <button class="seg-btn" data-mode="files">文件列表</button>
@@ -445,6 +461,191 @@
     </div>
 
     <div id="repoState" class="repo-body"></div>
+  </section>
+
+  <!-- ============ 代理路由说明 ============ -->
+  <section class="view" id="view-guide" hidden>
+    <div class="card guide-hero">
+      <div class="card-head">
+        <div class="card-head-main">
+          <h2>统一代理地址</h2>
+          <span class="hint">一个入口同时支持网页访问与文件下载，自动选择当前最优镜像</span>
+        </div>
+      </div>
+      <div class="guide-url">
+        <code id="proxyBase">/p</code>
+        <button class="mini-btn accent" id="proxyCopy">复制地址</button>
+      </div>
+      <div class="guide-tip" id="proxyHint">
+        在地址后追加 <code>?u=目标地址</code>。网页请求返回重写后的页面；文件请求默认 302 到最优镜像，
+        加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。
+      </div>
+    </div>
+
+    <div class="card route-demo">
+      <div class="card-head">
+        <h2>请求如何被路由</h2>
+        <span class="hint">先判定类型，再按健康度、速度与成功率选择通道</span>
+      </div>
+      <div class="route-scroll">
+        <svg class="route-svg" viewBox="0 0 720 200" role="img" aria-label="请求进入统一路由后，按类型分派到网页代理或文件加速，再返回页面或下载">
+          <path id="rp0" class="link" d="M126 100 H168"/>
+          <path class="link link-web" d="M306 84 C340 84 340 45 358 45"/>
+          <path class="link link-file" d="M306 116 C340 116 340 155 358 155"/>
+          <path class="link link-web" d="M492 45 C526 45 526 100 552 100"/>
+          <path class="link link-file" d="M492 155 C526 155 526 100 552 100"/>
+          <path id="routeWebFull" d="M306 84 C340 84 340 45 366 45 L492 45 C526 45 526 100 552 100" fill="none" stroke="none"/>
+          <path id="routeFileFull" d="M306 116 C340 116 340 155 366 155 L492 155 C526 155 526 100 552 100" fill="none" stroke="none"/>
+
+          <g class="node-group req">
+            <rect class="node-bg" x="14" y="74" width="112" height="52" rx="13"/>
+            <text class="label" x="70" y="95" text-anchor="middle">你的请求</text>
+            <text class="sub" x="70" y="113" text-anchor="middle">浏览器 / 下载工具</text>
+          </g>
+          <g class="node-group core">
+            <rect class="node-bg" x="176" y="62" width="130" height="76" rx="16">
+              <animate attributeName="stroke-opacity" values="1;0.55;1" dur="2.4s" repeatCount="indefinite"/>
+            </rect>
+            <text class="label" x="241" y="92" text-anchor="middle">统一路由 /p</text>
+            <text class="sub" x="241" y="112" text-anchor="middle">鉴权 · 评分 · 熔断</text>
+          </g>
+          <g class="node-group web">
+            <rect class="node-bg" x="366" y="18" width="126" height="54" rx="13"/>
+            <text class="label" x="429" y="40" text-anchor="middle">网页代理</text>
+            <text class="sub" x="429" y="58" text-anchor="middle">直连 / 网页镜像</text>
+          </g>
+          <g class="node-group file">
+            <rect class="node-bg" x="366" y="128" width="126" height="54" rx="13"/>
+            <text class="label" x="429" y="150" text-anchor="middle">文件加速</text>
+            <text class="sub" x="429" y="168" text-anchor="middle">302 / 流式转发</text>
+          </g>
+          <g class="node-group result">
+            <rect class="node-bg" x="560" y="74" width="146" height="52" rx="13"/>
+            <text class="label" x="633" y="95" text-anchor="middle">返回</text>
+            <text class="sub" x="633" y="113" text-anchor="middle">页面 / 下载</text>
+          </g>
+
+          <circle class="packet" r="3.6">
+            <animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#rp0"/></animateMotion>
+          </circle>
+          <circle class="packet web" r="3.6">
+            <animateMotion dur="6s" begin="0.5s" repeatCount="indefinite"><mpath href="#routeWebFull"/></animateMotion>
+          </circle>
+          <circle class="packet file" r="3.6">
+            <animateMotion dur="6s" begin="2.8s" repeatCount="indefinite"><mpath href="#routeFileFull"/></animateMotion>
+          </circle>
+        </svg>
+      </div>
+      <div class="route-legend">
+        <span><i class="rl-dot"></i>流动点表示请求推进</span>
+        <span><i class="rl-line"></i>虚线表示候选通道</span>
+        <span class="route-hint">左右滑动查看完整路径</span>
+      </div>
+    </div>
+
+    <div class="section-head"><h2>三种常见用法</h2></div>
+    <div class="guide-grid">
+      <div class="guide-card">
+        <div class="guide-card-head"><span class="guide-kicker">网页</span><h3>打开仓库页面</h3></div>
+        <p>适合 github.com 打不开时浏览仓库、文件列表与 Issue。</p>
+        <a class="guide-code" data-target="https://github.com/jqlang/jq" href="#">/p?u=https://github.com/jqlang/jq</a>
+        <button class="mini-btn" data-guide-copy>复制链接</button>
+      </div>
+      <div class="guide-card">
+        <div class="guide-card-head"><span class="guide-kicker">文件</span><h3>下载 Release 附件</h3></div>
+        <p>默认跳转到当前最快的文件镜像，由浏览器直接下载。</p>
+        <a class="guide-code" data-target="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe" href="#">/p?u=…</a>
+        <button class="mini-btn" data-guide-copy>复制链接</button>
+      </div>
+      <div class="guide-card">
+        <div class="guide-card-head"><span class="guide-kicker">流式</span><h3>失败自动切换</h3></div>
+        <p>由服务端转发文件，镜像失败时自动换源，适合不稳定网络。</p>
+        <a class="guide-code" data-target="https://github.com/github/gitignore/raw/main/Node.gitignore" data-mode="stream" href="#">/p?u=…&amp;mode=stream</a>
+        <button class="mini-btn" data-guide-copy>复制链接</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>参数说明</h2><span class="hint">全部通过查询参数传入</span></div>
+      <div class="guide-table-wrap">
+        <table class="guide-table">
+          <thead>
+            <tr><th>参数</th><th>必填</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>u</code></td><td>是</td><td>目标地址，支持 <code>github.com/owner/repo</code> 简写</td></tr>
+            <tr><td><code>type</code></td><td>否</td><td><code>auto</code> / <code>web</code> / <code>file</code>，默认自动判断</td></tr>
+            <tr><td><code>mode</code></td><td>否</td><td>文件专用：<code>redirect</code>（默认）或 <code>stream</code></td></tr>
+            <tr><td><code>token</code></td><td>否</td><td>站点开启鉴权时使用；也可改用 <code>X-Proxy-Token</code> 请求头</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="guide-two">
+      <div class="card">
+        <div class="card-head"><h2>自动选择规则</h2></div>
+        <ul class="guide-list">
+          <li>按健康状态、速度、成功率、延迟与当前负载综合评分。</li>
+          <li>网页请求优先直连 GitHub，失败后依次尝试可用网页镜像。</li>
+          <li>连续失败的镜像会短暂熔断，冷却后自动恢复。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>使用限制</h2></div>
+        <ul class="guide-list">
+          <li>仅代理 GitHub 公开只读资源，不支持登录与写操作。</li>
+          <li>网页代理会移除脚本，依赖 JavaScript 的页面可能不完整。</li>
+          <li>如站点配置了令牌，请勿把带令牌的地址公开分享。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card guide-links">
+      <span>运行监控</span>
+      <button class="link-btn" data-guide-entry data-view="monitor">打开监控面板 →</button>
+      <a href="/api/proxy/health" target="_blank" rel="noopener">健康 JSON</a>
+      <a href="/api/proxy/stats" target="_blank" rel="noopener">指标 JSON</a>
+      <a href="/api/proxy/logs" target="_blank" rel="noopener">日志 JSON</a>
+    </div>
+  </section>
+
+  <!-- ============ 代理监控 ============ -->
+  <section class="view" id="view-monitor" hidden>
+    <div class="card">
+      <div class="card-head card-head-row">
+        <div class="card-head-main">
+          <h2>代理运行监控</h2>
+          <span class="hint" id="monUpdated">正在读取…</span>
+        </div>
+        <div class="mon-actions">
+          <label class="mon-auto"><input type="checkbox" id="monAuto" checked> 自动刷新</label>
+          <button class="mini-btn" id="monRefresh">刷新</button>
+        </div>
+      </div>
+      <div class="mon-kpis" id="monKpis"></div>
+    </div>
+
+    <div class="mon-grid">
+      <div class="card">
+        <div class="card-head"><h2>健康状态</h2></div>
+        <div id="monHealth"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>类型分布</h2></div>
+        <div id="monTypes"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>按镜像统计</h2><span class="hint">按请求量排序</span></div>
+      <div class="mon-table-wrap"><table class="mon-table" id="monHosts"></table></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>最近日志</h2><span class="hint" id="monLogCount"></span></div>
+      <div class="mon-logs" id="monLogs"></div>
+    </div>
   </section>
 
 </main>
@@ -466,15 +667,18 @@
     <svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 20V11M12 20V5M17 20v-6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
     <span>热榜</span>
   </button>
-  <button class="dock-btn" data-view="report">
-    <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
-    <span>上报</span>
-  </button>
-  <button class="dock-btn" data-view="check">
-    <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 12.5l4.5 4.5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <span>检测</span>
+  <button class="dock-btn" id="dockMoreBtn" aria-haspopup="menu" aria-expanded="false">
+    <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+    <span>更多</span>
   </button>
 </nav>
+<div class="dock-sheet" id="dockSheet" role="menu" hidden>
+  <button data-view="guide" role="menuitem">代理路由</button>
+  <button data-view="monitor" role="menuitem">运行监控</button>
+  <button data-view="report" role="menuitem">上报镜像</button>
+  <button data-view="check" role="menuitem">网络检测</button>
+  <button data-view="status" role="menuitem">服务状态</button>
+</div>
 
 <!-- 详情抽屉 -->
 <div class="sheet-mask" id="sheetMask" hidden></div>
@@ -539,6 +743,6 @@
   </div>
 </footer>
 
-<script src="/app.js?v=20261131K"></script>
+<script src="/app.js?v=20261131AC"></script>
 </body>
 </html>
