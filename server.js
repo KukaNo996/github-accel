@@ -566,7 +566,9 @@ const server = http.createServer((req, res) => {
 });
 
 server.keepAliveTimeout = 65_000;
-server.headersTimeout = 70_000;
+// 高星榜全量重建含 5 页搜索，实测约 90 秒；请求头超时必须覆盖该耗时，
+// 否则手动刷新会在构建完成前被服务端断开。
+server.headersTimeout = 150_000;
 
 server.listen(config.port, '0.0.0.0', () => {
   console.log(`[server] listening on 0.0.0.0:${config.port}`);
