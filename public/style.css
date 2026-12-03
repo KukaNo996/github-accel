@@ -2117,6 +2117,75 @@ pre.code .ln { color: color-mix(in srgb, var(--muted) 70%, transparent); user-se
 html[data-theme="light"] .dock-btn.active { background: rgba(175, 184, 193, 0.28); }
 .dock-btn.active svg { color: var(--text); }
 
+/* ============ 赞赏码弹窗 ============ */
+.reward-mask {
+  position: fixed; inset: 0;
+  z-index: 70;
+  display: grid; place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: fadeIn 0.18s;
+}
+.reward-mask[hidden] { display: none !important; }
+html.reward-open, html.reward-open body { overflow: hidden; }
+
+.reward-card {
+  position: relative;
+  width: min(336px, 100%);
+  padding: 22px 20px 16px;
+  border-radius: 20px;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  text-align: center;
+  animation: rewardIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes rewardIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+}
+
+.reward-close {
+  position: absolute; top: 9px; right: 9px;
+  width: 30px; height: 30px;
+  display: grid; place-items: center;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: color 0.14s, background 0.14s;
+}
+.reward-close:hover { color: var(--text); background: var(--card-2); }
+.reward-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.reward-head {
+  display: flex; align-items: center; justify-content: center;
+  gap: 10px;
+  margin: 2px 0 15px;
+  text-align: left;
+}
+.reward-badge {
+  width: 36px; height: 36px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 11px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.reward-head h2 { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.reward-head p { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+.reward-qr {
+  display: block;
+  width: min(252px, 100%);
+  height: auto;
+  margin: 0 auto;
+  padding: 7px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.reward-tip { font-size: 11.5px; color: var(--muted); margin-top: 12px; line-height: 1.6; }
+
 /* ============ Toast ============ */
 .toast {
   position: fixed;

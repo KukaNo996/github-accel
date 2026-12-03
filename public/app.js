@@ -136,6 +136,54 @@ $('#themeBtn').addEventListener('click', () => {
   if (meta) meta.content = next === 'light' ? '#f2f5fa' : '#0a0c11';
 });
 
+/* ================= 赞赏码 ================= */
+(function initReward() {
+  const mask = $('#rewardMask');
+  const openBtn = $('#coffeeBtn');
+  const closeBtn = $('#rewardClose');
+  if (!mask || !openBtn || !closeBtn) return;
+
+  let lastFocus = null;
+
+  const open = () => {
+    lastFocus = document.activeElement;
+    mask.hidden = false;
+    document.documentElement.classList.add('reward-open');
+    closeBtn.focus({ preventScroll: true });
+  };
+
+  const close = () => {
+    if (mask.hidden) return;
+    mask.hidden = true;
+    document.documentElement.classList.remove('reward-open');
+    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus({ preventScroll: true });
+  };
+
+  openBtn.addEventListener('click', open);
+  closeBtn.addEventListener('click', close);
+  mask.addEventListener('click', (e) => {
+    if (e.target === mask) close();
+  });
+  // 弹窗内焦点循环，避免 Tab 跑到背景页面
+  mask.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const focusables = mask.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') close();
+  });
+})();
+
 /* ================= 视图切换 ================= */
 function switchView(view) {
   S.view = view;
