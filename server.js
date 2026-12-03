@@ -15,6 +15,7 @@ const config = require('./lib/config');
 const engine = require('./lib/engine');
 const repo = require('./lib/repo');
 const webproxy = require('./lib/webproxy');
+const proxyRouter = require('./lib/proxy-router');
 const trending = require('./lib/trending');
 const statusLib = require('./lib/status');
 const reports = require('./lib/reports');
@@ -119,6 +120,23 @@ function readBody(req, limit = 4096) {
 
 async function handleApi(req, res, url) {
   const route = url.pathname;
+
+  // 统一代理路由：/p?u=<目标>，/proxy 为别名
+  if (route === '/p' || route === '/proxy') {
+    return proxyRouter.handle(req, res, url);
+  }
+
+  if (route === '/api/proxy/stats' && req.method === 'GET') {
+    return sendJson(res, 200, proxyRouter.stats(), 'no-store');
+  }
+  if (route === '/api/proxy/health' && req.method === 'GET') {
+    return sendJson(res, 200, proxyRouter.health(), 'no-store');
+  }
+  if (route === '/api/proxy/logs' && req.method === 'GET') {
+    const gate = proxyRouter.authorize(req, url);
+    if (!gate.ok) return sendJson(res, gate.code, { ok: false, error: gate.error });
+    return sendJson(res, 200, proxyRouter.logs(Number(url.searchParams.get('limit') || 50)), 'no-store');
+  }
 
   if (route === '/api/public/catalog.json' || route === '/catalog.json') {
     const snap = engine.snapshot();
@@ -259,6 +277,21 @@ async function handleApi(req, res, url) {
     } catch (e) {
       return sendJson(res, 502, { ok: false, error: e.message || '文件读取失败' });
     }
+  }
+
+  // 仓库文件下载：服务端流式转发，强制 attachment，避免文本被浏览器直接展示
+  if (route === '/api/repo/download' && req.method === 'GET') {
+    const info = repo.parseRepo(url.searchParams.get('repo'));
+    const path = String(url.searchParams.get('path') || '');
+    const branch = String(url.searchParams.get('branch') || '');
+    if (!info || !path) return sendJson(res, 400, { ok: false, error: '参数不完整' });
+    try {
+      await repo.downloadFile(info.full, branch || 'main', path, res);
+    } catch (e) {
+      if (!res.headersSent) return sendJson(res, 502, { ok: false, error: e.message || '文件下载失败' });
+      res.destroy();
+    }
+    return;
   }
 
   if (route === '/api/status' && req.method === 'GET') {
@@ -536,7 +569,7 @@ const server = http.createServer((req, res) => {
     console.warn('[engine] 唤醒检查异常:', e && e.message);
   }
 
-  if (url.pathname.startsWith('/api/') || url.pathname === '/web') {
+  if (url.pathname.startsWith('/api/') || url.pathname === '/web' || url.pathname === '/p' || url.pathname === '/proxy') {
     handleApi(req, res, url).catch((e) => {
       console.error('[api]', e && e.message);
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal error' });
