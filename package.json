@@ -7,7 +7,10 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test test/mirror-types.test.js test/report-approval.test.js"
+    "test": "node --test test/*.test.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js backups/latest.json --apply",
+    "rebuild": "node scripts/restore.js backups/latest.json --apply && node server.js"
   },
   "engines": {
     "node": ">=18"
