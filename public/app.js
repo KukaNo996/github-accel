@@ -707,9 +707,9 @@ function bindContrib() {
     if (!host || !S.data) return;
     const h = S.data.hosts.find((x) => x.host === host);
     if (!h) return;
-    const sp = speedText(h.speedBps);
     const parts = [esc(h.host), LABEL[h.status] || h.status];
-    if (h.status !== 'removed' && h.speedBps) parts.push(`${sp.v} ${sp.u}`);
+    // speedText() 返回的是字符串（如「1.4 MB/s」或「—」），不能再取 .v/.u
+    if (h.status !== 'removed' && h.speedBps >= 1024) parts.push(speedText(h.speedBps));
     if (h.latencyMs) parts.push(`${h.latencyMs} ms`);
     if (h.status === 'removed') parts.push(h.removedReason || '已从目录移除');
     else if (h.lastCheckedAt) parts.push(relTime(h.lastCheckedAt) + '检测');

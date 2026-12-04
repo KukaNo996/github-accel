@@ -82,3 +82,13 @@ test('前端不再硬编码 /p 路径，统一走 /proxy', () => {
   const hits = src.match(/['"`]\/p\?/g) || [];
   assert.equal(hits.length, 0, `发现 ${hits.length} 处硬编码 /p?，应改用 proxyGuidePath()`);
 });
+
+test('speedText 返回字符串，调用处不得取 .v / .u', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const misuse = src.match(/speedText\([^)]*\)\s*\.\s*[vu]\b/g) || [];
+  assert.equal(misuse.length, 0, `发现 ${misuse.length} 处把 speedText() 当对象使用：${misuse.join(', ')}`);
+  assert.ok(
+    src.includes('parts.push(speedText(h.speedBps))'),
+    '健康矩阵提示行应直接推送 speedText() 的字符串结果'
+  );
+});
