@@ -54,13 +54,18 @@ function currentCount(p) {
     const j = JSON.parse(fs.readFileSync(p, 'utf8'));
     return Array.isArray(j) ? j.length : (j.hosts || []).length;
   } catch {
-    return -1;
+    return null; // 文件不存在或不可解析
   }
 }
 
+const fmtCount = (file, unit) => {
+  const n = currentCount(file);
+  return n === null ? '未创建' : `${n} ${unit}`;
+};
+
 console.log('\n当前种子');
-console.log(`  seed/state.json：${currentCount(stateFile)} 个主机`);
-console.log(`  seed/reports.json：${currentCount(reportsFile)} 条记录`);
+console.log(`  seed/state.json：${fmtCount(stateFile, '个主机')}`);
+console.log(`  seed/reports.json：${fmtCount(reportsFile, '条记录')}`);
 
 if (!apply) {
   console.log('\n以上为预览。确认无误后加 --apply 写入种子，再发布站点完成重建。');
