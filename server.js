@@ -121,8 +121,8 @@ function readBody(req, limit = 4096) {
 async function handleApi(req, res, url) {
   const route = url.pathname;
 
-  // 统一代理路由：/p?u=<目标>，/proxy 为别名
-  if (route === '/p' || route === '/proxy') {
+  // 统一代理路由：/proxy?u=<目标>（/p 为别名），同时支持路径式 /proxy/<目标>
+  if (route === '/p' || route === '/proxy' || route.startsWith('/p/') || route.startsWith('/proxy/')) {
     return proxyRouter.handle(req, res, url);
   }
 
@@ -576,12 +576,49 @@ async function handleApi(req, res, url) {
 }
 
 const server = http.createServer((req, res) => {
+  // 兼容「代理式」调用：部分软件会把目标写在请求行里（absolute-form），
+  // 只把 /proxy?sharecode= 作为基地址。这里把目标转成统一的 u 参数再处理，
+  // 否则这类客户端会因为拿不到目标而失败。
+  let reqUrl = req.url || '/';
+  if (/^https?:\/\//i.test(reqUrl)) {
+    try {
+      const abs = new URL(reqUrl);
+      const own = String(req.headers.host || '').toLowerCase();
+      if (abs.host.toLowerCase() !== own) {
+        reqUrl = '/proxy?u=' + encodeURIComponent(abs.toString());
+      } else {
+        reqUrl = abs.pathname + abs.search;
+      }
+    } catch {
+      /* 解析失败则按原样处理 */
+    }
+  }
+
   let url;
   try {
-    url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    url = new URL(reqUrl, `http://${req.headers.host || 'localhost'}`);
   } catch {
     res.writeHead(400);
     return res.end('Bad Request');
+  }
+
+  /**
+   * 前缀拼接兼容：主流工具（gh-proxy、gitmirror、dev-sidecar 的 redirect/proxy 规则等）
+   * 的用法是「镜像站地址 + 原始链接」，例如 https://mirror/https://github.com/a/b。
+   * 这里把根路径上直接出现的 http(s):// 目标转成统一的 u 参数，做到直接替换域名即可用。
+   */
+  if (/^\/(https?:\/\/)/i.test(url.pathname)) {
+    const sp = new URLSearchParams(url.search);
+    const share = sp.get('sharecode');
+    const token = sp.get('token');
+    sp.delete('sharecode');
+    sp.delete('token');
+    const rest = sp.toString();
+    const target = url.pathname.slice(1) + (rest ? '?' + rest : '');
+    let next = '/proxy?u=' + encodeURIComponent(target);
+    if (share) next += '&sharecode=' + encodeURIComponent(share);
+    if (token) next += '&token=' + encodeURIComponent(token);
+    url = new URL(next, url.origin);
   }
 
   // 沙箱休眠唤醒后定时器不会自动补跑，把「有请求」当作唤醒信号：
@@ -593,7 +630,14 @@ const server = http.createServer((req, res) => {
     console.warn('[engine] 唤醒检查异常:', e && e.message);
   }
 
-  if (url.pathname.startsWith('/api/') || url.pathname === '/web' || url.pathname === '/p' || url.pathname === '/proxy') {
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/web' ||
+    url.pathname === '/p' ||
+    url.pathname === '/proxy' ||
+    url.pathname.startsWith('/p/') ||
+    url.pathname.startsWith('/proxy/')
+  ) {
     handleApi(req, res, url).catch((e) => {
       console.error('[api]', e && e.message);
       if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'internal error' });
