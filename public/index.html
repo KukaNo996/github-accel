@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0a0c11">
 <meta name="description" content="Github Go —— GitHub 加速镜像导航：实时监测加速站可用性与速度，自动剔除失效镜像，内置网页代理与开源榜单。">
 <title>Github Go · GitHub 加速镜像导航</title>
-<link rel="stylesheet" href="/style.css?v=20261131AD">
+<link rel="stylesheet" href="/style.css?v=20261131AE">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230d1117'/><path d='M9.5 10v12' stroke='%238b949e' stroke-width='3' stroke-linecap='round'/><circle cx='9.5' cy='9.6' r='3.4' fill='%233fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='%23484f58'/><path d='M9.5 16h5.6' stroke='%233fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='%23e6edf3'/></svg>">
 </head>
 <body>
@@ -469,7 +469,7 @@
       <div class="card-head">
         <div class="card-head-main">
           <h2>统一代理地址</h2>
-          <span class="hint">一个入口同时支持网页访问与文件下载，自动选择当前最优镜像</span>
+          <span class="hint">固定入口，一个地址支持网页访问与文件下载，自动选择当前最优镜像</span>
         </div>
       </div>
       <div class="guide-url">
@@ -477,8 +477,8 @@
         <button class="mini-btn accent" id="proxyCopy">复制地址</button>
       </div>
       <div class="guide-tip" id="proxyHint">
-        在地址后追加 <code>?u=目标地址</code>。网页请求返回重写后的页面；文件请求默认 302 到最优镜像，
-        加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。
+        把 <code>u=</code> 后面的地址换成任意 GitHub 链接即可，其余部分保持不变。网页请求返回重写后的页面；
+        文件请求默认 302 到最优镜像，加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。
       </div>
     </div>
 
@@ -743,6 +743,6 @@
   </div>
 </footer>
 
-<script src="/app.js?v=20261131AD"></script>
+<script src="/app.js?v=20261131AE"></script>
 </body>
 </html>

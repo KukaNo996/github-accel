@@ -4,8 +4,21 @@
  * 平台网关要求所有请求携带 sharecode，否则返回 403「链接不完整」。
  * 站内链接与接口请求统一透传当前分享码，保证在无 cookie 的环境
  * （微信内置浏览器、Safari 隐私模式等）也能正常跳转与取数。
+ * 分享码同时写入 localStorage：地址栏没有参数时沿用上次的值，
+ * 这样代理地址的展示在不同入口下保持一致。
  */
-const SHARE_CODE = new URLSearchParams(location.search).get('sharecode') || '';
+const SHARE_CODE = (() => {
+  const fromUrl = new URLSearchParams(location.search).get('sharecode') || '';
+  try {
+    if (fromUrl) {
+      localStorage.setItem('sharecode', fromUrl);
+      return fromUrl;
+    }
+    return localStorage.getItem('sharecode') || '';
+  } catch {
+    return fromUrl;
+  }
+})();
 
 function withShare(href) {
   if (!SHARE_CODE) return href;
@@ -503,17 +516,29 @@ function proxyGuideHref(target, mode) {
 }
 
 (function initGuide() {
-  const share = new URLSearchParams(location.search).get('sharecode');
-  const base = location.origin + '/p' + (share ? '?sharecode=' + encodeURIComponent(share) : '');
+  // 用统一的 SHARE_CODE（地址栏优先、其次本地缓存），避免不同入口下展示不一致
+  const share = SHARE_CODE;
+  const origin = location.origin;
+  const sampleTarget = 'https://github.com/jqlang/jq';
+
+  // 展示一条「完整可用」的固定地址，而不是只有 /p 的基础路径：
+  // 基础路径对用户没有直接用途，且是否带 sharecode 会让地址看起来一直在变。
+  const fullUrl =
+    `${origin}/p?` +
+    (share ? `sharecode=${encodeURIComponent(share)}&` : '') +
+    `u=${encodeURIComponent(sampleTarget)}`;
+
   const baseEl = $('#proxyBase');
-  if (baseEl) baseEl.textContent = base;
+  if (baseEl) baseEl.textContent = fullUrl;
 
   const copyBtn = $('#proxyCopy');
-  if (copyBtn) copyBtn.addEventListener('click', () => copy(base, '代理地址已复制'));
+  if (copyBtn) copyBtn.addEventListener('click', () => copy(fullUrl, '代理地址已复制'));
 
   const hint = $('#proxyHint');
   if (hint) {
-    hint.innerHTML = `在地址后追加 <code>${share ? '&' : '?'}u=目标地址</code>。网页请求返回重写后的页面；文件请求默认 302 到最优镜像，加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。`;
+    hint.innerHTML =
+      `把 <code>u=</code> 后面的地址换成任意 GitHub 链接即可，其余部分保持不变。` +
+      `网页请求返回重写后的页面；文件请求默认 302 到最优镜像，加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。`;
   }
 
   $$('.guide-code[data-target]').forEach((a) => {
