@@ -91,7 +91,10 @@ npm run restore         # 校验后写入 seed/，发布即重建
 | --- | --- | --- |
 | `PORT` | 3000 | 监听端口 |
 | `DATA_DIR` | 系统临时目录 | 运行期数据目录 |
-| `ROUND_INTERVAL_MS` / `FULL_INTERVAL_MS` | 60000 / 3600000 | 增量复检 / 全量检测间隔 |
+| `ROUND_INTERVAL_MS` / `FULL_INTERVAL_MS` | 60000 / 3600000 | 抽样间隔 / 完整覆盖的期望周期 |
+| `FULL_SHARD_PERCENT` | 20 | 每批检测的节点占比（5–100） |
+| `FULL_SHARD_INTERVAL_MS` | 600000 | 分片推进间隔（默认 10 分钟一批） |
+| `HOST_MIN_GAP_MS` | 1800000 | 同一节点两次完整检测的最小间隔 |
 | `PROXY_ENABLED` | 1 | 是否启用统一代理 |
 | `PROXY_TOKEN` | 空 | 代理访问令牌，空表示不校验 |
 | `PROXY_ALLOW_IPS` | 空 | 来源 IP 白名单，支持 `10.` 前缀与 `10.*` |

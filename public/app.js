@@ -626,7 +626,10 @@ function render() {
   $('#statLatency').textContent = st.avgLatencyMs ? st.avgLatencyMs + ' ms' : '—';
   $('#statFast').textContent = st.fast;
   $('#statRemoved').textContent = st.removed;
-  $('#heroTime').textContent = d.updatedAt ? '更新于 ' + relTime(d.updatedAt) : '首次检测中';
+  // 滚动复检进度：数据始终按批刷新，这里如实展示「本轮已覆盖 x/y」
+  const sh = d.shard;
+  const cover = sh && sh.total ? ` · 滚动复检 ${sh.testedInCycle}/${sh.total}` : '';
+  $('#heroTime').textContent = (d.updatedAt ? '更新于 ' + relTime(d.updatedAt) : '首次检测中') + cover;
 
   const running = d.progress && d.progress.running;
   $('#progressBar').hidden = !running;
@@ -1384,7 +1387,7 @@ $('#refreshBtn').addEventListener('click', async () => {
     const res = await fetch('/api/refresh', { method: 'POST' });
     const j = await res.json();
     if (j.started) {
-      toast('已开始全量检测');
+      toast('已开始滚动复检本批节点');
       setTimeout(() => loadState(true), 1500);
     } else if (j.reason === 'cooldown') {
       toast(`刚检测过，${Math.ceil((j.waitMs || 0) / 1000)} 秒后可再次手动检测`);
