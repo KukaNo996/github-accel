@@ -1,11 +1,11 @@
 {
   "kind": "github-accel-backup",
   "version": 2,
-  "exportedAt": "2026-12-04T02:11:49.563Z",
+  "exportedAt": "2026-12-04T02:15:51.398Z",
   "source": "https://github-accel.app.workbuddy.host",
   "state": {
     "startedAt": "2026-11-30T02:21:47.472Z",
-    "updatedAt": "2026-12-04T02:11:23.718Z",
+    "updatedAt": "2026-12-04T02:15:25.002Z",
     "round": 53,
     "hosts": [
       {
@@ -16,14 +16,14 @@
         "source": "seed",
         "status": "fast",
         "httpCode": 200,
-        "latencyMs": 326,
+        "latencyMs": 206,
         "speedBps": 2506585,
-        "checks": 58,
-        "okChecks": 55,
+        "checks": 59,
+        "okChecks": 56,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:20:10.076Z",
+        "lastCheckedAt": "2026-12-04T02:12:24.130Z",
         "lastOkAt": "2026-12-04T01:17:10.982Z",
         "removedAt": null,
         "removedReason": "",
@@ -1738,14 +1738,14 @@
         "source": "discovered",
         "status": "ok",
         "httpCode": 200,
-        "latencyMs": 1102,
+        "latencyMs": 1068,
         "speedBps": 590580,
-        "checks": 29,
-        "okChecks": 29,
+        "checks": 30,
+        "okChecks": 30,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:57:23.191Z",
+        "lastCheckedAt": "2026-12-04T02:15:25.002Z",
         "lastOkAt": "2026-12-04T01:19:09.715Z",
         "removedAt": null,
         "removedReason": "",
@@ -2121,14 +2121,14 @@
         "source": "seed",
         "status": "ok",
         "httpCode": 200,
-        "latencyMs": 1273,
+        "latencyMs": 1021,
         "speedBps": 791871,
-        "checks": 15,
-        "okChecks": 15,
+        "checks": 16,
+        "okChecks": 16,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:47:23.526Z",
+        "lastCheckedAt": "2026-12-04T02:14:25.426Z",
         "lastOkAt": "2026-12-04T01:19:29.461Z",
         "removedAt": null,
         "removedReason": "",
@@ -2345,14 +2345,14 @@
         "source": "seed",
         "status": "ok",
         "httpCode": 200,
-        "latencyMs": 760,
+        "latencyMs": 999,
         "speedBps": 602869,
-        "checks": 13,
-        "okChecks": 13,
+        "checks": 14,
+        "okChecks": 14,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:19:40.485Z",
+        "lastCheckedAt": "2026-12-04T02:13:24.863Z",
         "lastOkAt": "2026-12-04T01:19:40.485Z",
         "removedAt": null,
         "removedReason": "",
@@ -9961,7 +9961,7 @@
       }
     ],
     "crawl": {
-      "lastAt": "2026-12-04T02:01:56.572Z",
+      "lastAt": "2026-12-04T02:12:36.338Z",
       "sources": [
         {
           "id": "gh-search",
@@ -10051,6 +10051,74 @@
       "lastAdded": 0
     },
     "crawlLog": [
+      {
+        "at": "2026-12-04T02:12:36.338Z",
+        "candidates": 16,
+        "added": 0,
+        "hosts": [],
+        "sources": [
+          {
+            "label": "GitHub 仓库搜索",
+            "ok": false,
+            "found": 0
+          },
+          {
+            "label": "ghproxy.link 发布页",
+            "ok": true,
+            "found": 0
+          },
+          {
+            "label": "gh-proxy.com 首页",
+            "ok": true,
+            "found": 0
+          },
+          {
+            "label": "ghfast.top 首页",
+            "ok": false,
+            "found": 0
+          },
+          {
+            "label": "git.hiwiki.org 镜像清单",
+            "ok": true,
+            "found": 2
+          },
+          {
+            "label": "SharerMax/ghproxy-check 节点清单",
+            "ok": true,
+            "found": 5
+          },
+          {
+            "label": "weekoo2025/Ghproxy 清单",
+            "ok": true,
+            "found": 1
+          },
+          {
+            "label": "hunshcn/gh-proxy 清单",
+            "ok": true,
+            "found": 3
+          },
+          {
+            "label": "dsh CN-MIRRORS 清单",
+            "ok": true,
+            "found": 1
+          },
+          {
+            "label": "github.akams.cn 导航",
+            "ok": true,
+            "found": 1
+          },
+          {
+            "label": "niostack 镜像导航",
+            "ok": true,
+            "found": 1
+          },
+          {
+            "label": "0niu 镜像收藏",
+            "ok": true,
+            "found": 4
+          }
+        ]
+      },
       {
         "at": "2026-12-04T02:01:56.572Z",
         "candidates": 16,
@@ -11267,59 +11335,6 @@
             "found": 5
           }
         ]
-      },
-      {
-        "at": "2026-11-30T07:15:17.454Z",
-        "candidates": 30,
-        "added": 0,
-        "hosts": [],
-        "sources": [
-          {
-            "label": "GitHub 仓库搜索",
-            "ok": true,
-            "found": 2
-          },
-          {
-            "label": "ghproxy.link 发布页",
-            "ok": true,
-            "found": 0
-          },
-          {
-            "label": "gh-proxy.com 首页",
-            "ok": true,
-            "found": 0
-          },
-          {
-            "label": "ghfast.top 首页",
-            "ok": true,
-            "found": 0
-          },
-          {
-            "label": "git.hiwiki.org 镜像清单",
-            "ok": true,
-            "found": 66
-          },
-          {
-            "label": "SharerMax/ghproxy-check 节点清单",
-            "ok": true,
-            "found": 33
-          },
-          {
-            "label": "weekoo2025/Ghproxy 清单",
-            "ok": true,
-            "found": 5
-          },
-          {
-            "label": "hunshcn/gh-proxy 清单",
-            "ok": true,
-            "found": 3
-          },
-          {
-            "label": "dsh CN-MIRRORS 清单",
-            "ok": true,
-            "found": 5
-          }
-        ]
       }
     ],
     "compDaily": {
@@ -11415,32 +11430,32 @@
       },
       "2026-12-04": {
         "site": {
-          "t": 54,
-          "ok": 54
+          "t": 58,
+          "ok": 58
         },
         "engine": {
-          "t": 54,
-          "ok": 54
+          "t": 58,
+          "ok": 58
         },
         "mirrors": {
-          "t": 54,
-          "ok": 54
+          "t": 58,
+          "ok": 58
         },
         "web": {
-          "t": 54,
-          "ok": 54
+          "t": 58,
+          "ok": 58
         },
         "crawler": {
-          "t": 54,
-          "ok": 54
+          "t": 58,
+          "ok": 58
         },
         "trending": {
-          "t": 54,
-          "ok": 52
+          "t": 58,
+          "ok": 56
         },
         "archive": {
-          "t": 54,
-          "ok": 54
+          "t": 58,
+          "ok": 58
         }
       }
     },
@@ -11743,32 +11758,32 @@
       },
       "2026-12-04T10": {
         "site": {
-          "t": 12,
-          "ok": 12
+          "t": 16,
+          "ok": 16
         },
         "engine": {
-          "t": 12,
-          "ok": 12
+          "t": 16,
+          "ok": 16
         },
         "mirrors": {
-          "t": 12,
-          "ok": 12
+          "t": 16,
+          "ok": 16
         },
         "web": {
-          "t": 12,
-          "ok": 12
+          "t": 16,
+          "ok": 16
         },
         "crawler": {
-          "t": 12,
-          "ok": 12
+          "t": 16,
+          "ok": 16
         },
         "trending": {
-          "t": 12,
-          "ok": 12
+          "t": 16,
+          "ok": 16
         },
         "archive": {
-          "t": 12,
-          "ok": 12
+          "t": 16,
+          "ok": 16
         }
       }
     },
@@ -11776,15 +11791,15 @@
       "running": false,
       "done": 0,
       "total": 0,
-      "phase": "crawling"
+      "phase": "idle"
     },
     "cloud": {
       "mode": "archive",
       "lastSyncAt": null
     },
     "lastFullAt": "2026-12-04T01:20:08.159Z",
-    "lastSampleAt": "2026-12-04T02:11:23.718Z",
-    "sampleCursor": 240
+    "lastSampleAt": "2026-12-04T02:15:25.002Z",
+    "sampleCursor": 244
   },
   "reports": [
     {
