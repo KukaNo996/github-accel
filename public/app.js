@@ -506,13 +506,22 @@ if (moreBtn && moreMenu) {
 }
 
 /* ================= 代理路由说明 ================= */
-function proxyGuideHref(target, mode) {
-  const share = new URLSearchParams(location.search).get('sharecode');
+
+/**
+ * 代理地址的唯一构造入口：href、展示文本、复制内容都走这里，
+ * 避免同一地址出现不同参数顺序或不同前缀。
+ * 返回值是站内相对路径（供链接与展示），需要绝对地址时再拼 location.origin。
+ */
+function proxyGuidePath(target, mode) {
   const q = new URLSearchParams();
-  if (share) q.set('sharecode', share);
+  if (SHARE_CODE) q.set('sharecode', SHARE_CODE);
   if (target) q.set('u', target);
   if (mode) q.set('mode', mode);
   return '/p?' + q.toString();
+}
+
+function proxyGuideUrl(target, mode) {
+  return location.origin + proxyGuidePath(target, mode);
 }
 
 (function initGuide() {
@@ -543,9 +552,11 @@ function proxyGuideHref(target, mode) {
 
   $$('.guide-code[data-target]').forEach((a) => {
     const mode = a.dataset.mode || '';
-    a.setAttribute('href', proxyGuideHref(a.dataset.target, mode));
-    a.textContent =
-      '/p?u=' + a.dataset.target + (mode ? '&mode=' + mode : '') + (share ? '&sharecode=' + share : '');
+    const target = a.dataset.target;
+    const path = proxyGuidePath(target, mode);
+    a.setAttribute('href', path);
+    // 展示用明文目标，便于阅读；实际链接保持 URL 编码，二者参数顺序一致
+    a.textContent = path.split(encodeURIComponent(target)).join(target);
   });
 
   $$('[data-guide-copy]').forEach((btn) => {
@@ -553,7 +564,7 @@ function proxyGuideHref(target, mode) {
       const card = btn.closest('.guide-card');
       const link = card && card.querySelector('.guide-code');
       const href = link && link.getAttribute('href');
-      copy(href ? new URL(href, location.origin).toString() : base, '链接已复制');
+      copy(href ? new URL(href, location.origin).toString() : fullUrl, '链接已复制');
     });
   });
 

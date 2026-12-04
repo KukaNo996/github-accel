@@ -858,7 +858,11 @@ html[data-theme="light"] .ico-sun { display: block; }
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.mon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.mon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
+/* 两张卡片等高：内容区撑满，页脚/提示贴底对齐 */
+.mon-grid > .card { display: flex; flex-direction: column; }
+.mon-grid #monHealth,
+.mon-grid #monTypes { flex: 1; display: flex; flex-direction: column; }
 .mon-health-row,
 .mon-type-row {
   display: flex;
@@ -899,6 +903,7 @@ html[data-theme="light"] .ico-sun { display: block; }
 }
 .mon-type-row .mon-line b { font-size: 12.5px; }
 .mon-hint {
+  margin-top: auto;
   padding: 10px 14px 12px;
   border-top: 1px solid var(--border);
   color: var(--muted);
@@ -916,6 +921,7 @@ html[data-theme="light"] .ico-sun { display: block; }
   font-weight: 500;
 }
 .mon-foot {
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
