@@ -76,3 +76,9 @@ test('无分享码时不改写静态锚点', () => {
   const { anchors } = load('');
   assert.equal(anchors.length, 0);
 });
+
+test('前端不再硬编码 /p 路径，统一走 /proxy', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const hits = src.match(/['"`]\/p\?/g) || [];
+  assert.equal(hits.length, 0, `发现 ${hits.length} 处硬编码 /p?，应改用 proxyGuidePath()`);
+});

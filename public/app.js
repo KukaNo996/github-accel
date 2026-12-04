@@ -525,20 +525,16 @@ function proxyGuideUrl(target, mode) {
 }
 
 (function initGuide() {
-  // 用统一的 SHARE_CODE（地址栏优先、其次本地缓存），避免不同入口下展示不一致
-  const share = SHARE_CODE;
   const origin = location.origin;
   const sampleTarget = 'https://github.com/jqlang/jq';
 
-  // 展示一条「完整可用」的固定地址，而不是只有 /p 的基础路径：
-  // 基础路径对用户没有直接用途，且是否带 sharecode 会让地址看起来一直在变。
-  const fullUrl =
-    `${origin}/p?` +
-    (share ? `sharecode=${encodeURIComponent(share)}&` : '') +
-    `u=${encodeURIComponent(sampleTarget)}`;
+  // 复用统一构造函数，避免这里再硬编码一次路径（此前写死 /p，与 /proxy 不一致）
+  const fullUrl = origin + proxyGuidePath(sampleTarget);
+  // 展示用明文目标，便于阅读；复制仍给出编码后的完整链接，保证各处都能直接打开
+  const prettyUrl = fullUrl.split(encodeURIComponent(sampleTarget)).join(sampleTarget);
 
   const baseEl = $('#proxyBase');
-  if (baseEl) baseEl.textContent = fullUrl;
+  if (baseEl) baseEl.textContent = prettyUrl;
 
   const copyBtn = $('#proxyCopy');
   if (copyBtn) copyBtn.addEventListener('click', () => copy(fullUrl, '代理地址已复制'));
