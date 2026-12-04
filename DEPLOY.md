@@ -42,9 +42,13 @@ npm start
 ## 数据备份与恢复
 
 ```bash
-npm run backup          # 拉取线上快照 → data/backups/github-accel-<时间>.json（保留 14 份）
-npm run restore         # 把 backups/latest.json 写入 seed/，随后重新部署即恢复
+npm run backup            # 拉取线上快照 → data/backups/github-accel-<时间>.json（保留 14 份）
+npm run backup:archive    # 备份后直接归档到 GitHub 的 backups/latest.json（内容无变化则跳过提交）
+npm run restore           # 把 backups/latest.json 写入 seed/，随后重新部署即恢复
 ```
+
+数据外送只走 GitHub（私有仓库），不依赖其他网盘通道。`backup:archive` 会在内容变化时自动
+`git add backups/latest.json && git commit && git push origin main`，提交信息含主机数与记录数。
 
 完整链路：`备份 → 换环境 clone → npm run restore → npm start`。
 

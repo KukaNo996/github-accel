@@ -6,6 +6,7 @@
  * 用法：
  *   node scripts/backup.js                # 备份线上站点
  *   node scripts/backup.js --base=URL     # 指定站点
+ *   node scripts/backup.js --archive      # 备份后归档到 GitHub（backups/latest.json）
  *
  * 输出：data/backups/github-accel-YYYYMMDD-HHmmss.json（保留最近 14 份）
  *
@@ -15,14 +16,17 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'data', 'backups');
+const ARCHIVE_DIR = path.join(ROOT, 'backups');
 const KEEP = 14;
 
 const argBase = process.argv.find((a) => a.startsWith('--base='));
 const BASE = (argBase ? argBase.slice(7) : 'https://github-accel.app.workbuddy.host').replace(/\/+$/, '');
 const SHARECODE = process.env.SHARECODE || 'GJ7PPK7UAM';
+const ARCHIVE = process.argv.includes('--archive');
 
 function withShare(p) {
   return `${BASE}${p}${p.includes('?') ? '&' : '?'}sharecode=${encodeURIComponent(SHARECODE)}`;
@@ -112,4 +116,40 @@ function prune() {
   );
   console.log(`  保留份数：${kept.length}/${KEEP}`);
   console.log(`  重建方式：node scripts/restore.js ${path.relative(ROOT, file)} --apply 后发布`);
+
+  if (ARCHIVE) archive(bundle);
 })();
+
+/** 归档到 GitHub：内容无变化时跳过，避免每天产生空提交 */
+function archive(bundle) {
+  const target = path.join(ARCHIVE_DIR, 'latest.json');
+  const slim = { hosts: bundle.state.hosts, reports: bundle.reports };
+
+  let prev = null;
+  try {
+    const old = JSON.parse(fs.readFileSync(target, 'utf8'));
+    prev = JSON.stringify({ hosts: old.state.hosts, reports: old.reports });
+  } catch {
+    prev = null;
+  }
+
+  if (prev === JSON.stringify(slim)) {
+    console.log('\n归档：内容与 backups/latest.json 一致，跳过提交');
+    return;
+  }
+
+  fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
+  fs.writeFileSync(target, JSON.stringify(bundle, null, 2));
+
+  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' });
+  try {
+    git(['add', 'backups/latest.json']);
+    const msg = `备份 ${new Date().toISOString().slice(0, 10)}（${bundle.state.hosts.length} 主机 / ${bundle.reports.length} 条记录）`;
+    git(['commit', '-m', msg]);
+    git(['push', 'origin', 'main']);
+    console.log(`\n归档：已提交并推送 → ${msg}`);
+  } catch (e) {
+    console.warn('\n归档：git 操作失败，文件已就地更新，需手动提交');
+    console.warn(String(e.stderr || e.message).trim().slice(0, 300));
+  }
+}

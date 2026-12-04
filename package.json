@@ -10,7 +10,8 @@
     "test": "node --test test/*.test.js",
     "backup": "node scripts/backup.js",
     "restore": "node scripts/restore.js backups/latest.json --apply",
-    "rebuild": "node scripts/restore.js backups/latest.json --apply && node server.js"
+    "rebuild": "node scripts/restore.js backups/latest.json --apply && node server.js",
+    "backup:archive": "node scripts/backup.js --archive"
   },
   "engines": {
     "node": ">=18"
