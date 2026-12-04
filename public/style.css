@@ -2804,51 +2804,40 @@ html.reward-open, html.reward-open body { overflow: hidden; }
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
-/* ============ 页脚友情链接 ============ */
-.sf-friends {
-  grid-column: 1 / -1;
-  margin-top: 4px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.sf-friends h3 {
-  margin: 0;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-dim);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
+/* ============ 友情链接页 ============ */
+.friends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
 }
 .friend-card {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
-  padding: 8px 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--card-2);
   text-decoration: none;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
 }
-.friend-card:hover { border-color: var(--border-strong); background: var(--bg-soft); }
+.friend-card:hover { border-color: var(--border-strong); background: var(--bg-soft); transform: translateY(-1px); }
 .friend-avatar {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   flex: none;
-  border-radius: 8px;
+  border-radius: 10px;
   object-fit: cover;
   background: var(--bg-soft);
 }
-.friend-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.friend-main strong { font-size: 12.5px; color: var(--text); font-weight: 600; }
-.friend-main small { font-size: 11px; color: var(--muted); line-height: 1.5; }
-
-@media (max-width: 760px) {
-  .sf-friends { align-items: flex-start; flex-direction: column; gap: 8px; }
-  .friend-card { width: 100%; }
+.friend-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.friend-body strong { font-size: 13.5px; color: var(--text); font-weight: 600; }
+.friend-desc { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.friend-host { font-size: 11px; color: var(--text-dim); font-family: var(--mono); }
+.friend-note {
+  margin-top: 12px;
+  padding: 12px 14px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.7;
 }
