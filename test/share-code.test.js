@@ -92,3 +92,9 @@ test('speedText 返回字符串，调用处不得取 .v / .u', () => {
     '健康矩阵提示行应直接推送 speedText() 的字符串结果'
   );
 });
+
+test('统一代理地址只展示入口，不拼接 u=', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  assert.ok(src.includes('proxyGuideUrlBase'), '应通过 proxyGuideUrlBase() 生成入口地址');
+  assert.ok(!src.includes('sampleTarget'), '地址展示不应再拼接示例目标');
+});

@@ -524,26 +524,29 @@ function proxyGuideUrl(target, mode) {
   return location.origin + proxyGuidePath(target, mode);
 }
 
-(function initGuide() {
-  const origin = location.origin;
-  const sampleTarget = 'https://github.com/jqlang/jq';
+/** 只含入口与分享码的地址，不含目标参数 */
+function proxyGuideUrlBase() {
+  const q = new URLSearchParams();
+  if (SHARE_CODE) q.set('sharecode', SHARE_CODE);
+  const qs = q.toString();
+  return location.origin + '/proxy' + (qs ? '?' + qs : '');
+}
 
-  // 复用统一构造函数，避免这里再硬编码一次路径（此前写死 /p，与 /proxy 不一致）
-  const fullUrl = origin + proxyGuidePath(sampleTarget);
-  // 展示用明文目标，便于阅读；复制仍给出编码后的完整链接，保证各处都能直接打开
-  const prettyUrl = fullUrl.split(encodeURIComponent(sampleTarget)).join(sampleTarget);
+(function initGuide() {
+  // 只展示入口地址本身，不拼接 u=（用法见下方三张卡片）
+  const baseUrl = proxyGuideUrlBase();
 
   const baseEl = $('#proxyBase');
-  if (baseEl) baseEl.textContent = prettyUrl;
+  if (baseEl) baseEl.textContent = baseUrl;
 
   const copyBtn = $('#proxyCopy');
-  if (copyBtn) copyBtn.addEventListener('click', () => copy(fullUrl, '代理地址已复制'));
+  if (copyBtn) copyBtn.addEventListener('click', () => copy(baseUrl, '代理地址已复制'));
 
   const hint = $('#proxyHint');
   if (hint) {
     hint.innerHTML =
-      `把 <code>u=</code> 后面的地址换成任意 GitHub 链接即可，其余部分保持不变。` +
-      `网页请求返回重写后的页面；文件请求默认 302 到最优镜像，加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。`;
+      `该地址是入口，需搭配目标参数使用：在末尾追加 <code>${baseUrl.includes('?') ? '&' : '?'}u=目标地址</code>。` +
+      `网页请求返回重写后的页面；文件请求默认 302 到最优镜像，再加 <code>&amp;mode=stream</code> 则由服务端转发，失败时自动切换镜像。`;
   }
 
   $$('.guide-code[data-target]').forEach((a) => {
