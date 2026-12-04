@@ -1,5 +1,53 @@
 'use strict';
 
+/* ================= 分享码透传 =================
+ * 平台网关要求所有请求携带 sharecode，否则返回 403「链接不完整」。
+ * 站内链接与接口请求统一透传当前分享码，保证在无 cookie 的环境
+ * （微信内置浏览器、Safari 隐私模式等）也能正常跳转与取数。
+ */
+const SHARE_CODE = new URLSearchParams(location.search).get('sharecode') || '';
+
+function withShare(href) {
+  if (!SHARE_CODE) return href;
+  try {
+    const u = new URL(href, location.origin);
+    if (u.origin !== location.origin) return href;
+    if (!u.searchParams.has('sharecode')) u.searchParams.set('sharecode', SHARE_CODE);
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return href;
+  }
+}
+
+function applyShareToLinks(root) {
+  if (!SHARE_CODE || !root || !root.querySelectorAll) return;
+  root.querySelectorAll('a[href^="/"]').forEach((a) => {
+    const h = a.getAttribute('href');
+    if (!h || h.includes('sharecode=')) return;
+    a.setAttribute('href', withShare(h));
+  });
+}
+
+if (SHARE_CODE && typeof window.fetch === 'function') {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function patchedFetch(input, init) {
+    let next = input;
+    try {
+      if (typeof input === 'string' && input.startsWith('/')) next = withShare(input);
+      else if (input instanceof Request) {
+        const u = new URL(input.url);
+        if (u.origin === location.origin && !u.searchParams.has('sharecode')) {
+          u.searchParams.set('sharecode', SHARE_CODE);
+          next = new Request(u.toString(), input);
+        }
+      }
+    } catch {
+      next = input;
+    }
+    return nativeFetch(next, init);
+  };
+}
+
 /* ================= 工具 ================= */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -2442,3 +2490,49 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') loadState(true);
 });
+
+/* ================= 站内链接透传分享码 ================= */
+(function initSharePropagation() {
+  if (!SHARE_CODE) return;
+
+  const fixAnchor = (a) => {
+    const h = a.getAttribute('href');
+    if (!h || !h.startsWith('/') || h.includes('sharecode=')) return;
+    a.setAttribute('href', withShare(h));
+  };
+
+  applyShareToLinks(document);
+  $$('a[href^="/"]').forEach(fixAnchor);
+
+  // 动态渲染的链接（监控页、热榜等）同样补分享码
+  const mo = new MutationObserver((list) => {
+    for (const m of list) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.tagName === 'A') fixAnchor(n);
+        else if (n.querySelectorAll) {
+          applyShareToLinks(n);
+          n.querySelectorAll('a[href^="/"]').forEach(fixAnchor);
+        }
+      }
+    }
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+
+  // 兜底：未及时改写的链接在点击时补齐，避免落到 403
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest && e.target.closest('a[href^="/"]');
+      if (!a) return;
+      const href = a.getAttribute('href');
+      if (!href || href.includes('sharecode=')) return;
+      e.preventDefault();
+      const url = withShare(href);
+      if (a.target === '_blank') window.open(url, '_blank', 'noopener');
+      else location.href = url;
+    },
+    true
+  );
+})();
