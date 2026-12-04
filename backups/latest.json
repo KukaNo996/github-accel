@@ -1,11 +1,11 @@
 {
   "kind": "github-accel-backup",
   "version": 2,
-  "exportedAt": "2026-12-04T02:15:51.398Z",
+  "exportedAt": "2026-12-04T02:24:47.602Z",
   "source": "https://github-accel.app.workbuddy.host",
   "state": {
     "startedAt": "2026-11-30T02:21:47.472Z",
-    "updatedAt": "2026-12-04T02:15:25.002Z",
+    "updatedAt": "2026-12-04T02:24:24.773Z",
     "round": 53,
     "hosts": [
       {
@@ -204,14 +204,14 @@
         "source": "seed",
         "status": "ok",
         "httpCode": 200,
-        "latencyMs": 2066,
+        "latencyMs": 1143,
         "speedBps": 773832,
-        "checks": 21,
-        "okChecks": 10,
+        "checks": 22,
+        "okChecks": 11,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:17:20.253Z",
+        "lastCheckedAt": "2026-12-04T02:21:25.363Z",
         "lastOkAt": "2026-12-04T01:17:20.253Z",
         "removedAt": null,
         "removedReason": "",
@@ -490,14 +490,14 @@
         "source": "seed",
         "status": "slow",
         "httpCode": 200,
-        "latencyMs": 1668,
+        "latencyMs": 865,
         "speedBps": 104198,
-        "checks": 59,
-        "okChecks": 57,
+        "checks": 61,
+        "okChecks": 59,
         "failStreak": 0,
         "slowStreak": 1,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T02:10:44.148Z",
+        "lastCheckedAt": "2026-12-04T02:19:24.914Z",
         "lastOkAt": "2026-12-04T01:17:54.673Z",
         "removedAt": null,
         "removedReason": "",
@@ -768,16 +768,16 @@
         "baseUrl": "https://g.blfrp.cn/",
         "kind": "download",
         "source": "seed",
-        "status": "down",
+        "status": "ok",
         "httpCode": 200,
-        "latencyMs": 1233,
+        "latencyMs": 1094,
         "speedBps": 0,
-        "checks": 28,
-        "okChecks": 19,
-        "failStreak": 1,
+        "checks": 29,
+        "okChecks": 20,
+        "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:18:16.670Z",
+        "lastCheckedAt": "2026-12-04T02:17:25.300Z",
         "lastOkAt": "2026-12-03T08:24:47.734Z",
         "removedAt": null,
         "removedReason": "",
@@ -802,14 +802,14 @@
         "source": "seed",
         "status": "ok",
         "httpCode": 200,
-        "latencyMs": 573,
+        "latencyMs": 2046,
         "speedBps": 369778,
-        "checks": 54,
-        "okChecks": 52,
+        "checks": 55,
+        "okChecks": 53,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T02:00:42.165Z",
+        "lastCheckedAt": "2026-12-04T02:22:26.182Z",
         "lastOkAt": "2026-12-04T01:18:06.238Z",
         "removedAt": null,
         "removedReason": "",
@@ -959,14 +959,14 @@
         "source": "reported",
         "status": "fast",
         "httpCode": 200,
-        "latencyMs": 780,
+        "latencyMs": 970,
         "speedBps": 1124530,
-        "checks": 52,
-        "okChecks": 52,
+        "checks": 53,
+        "okChecks": 53,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": true,
-        "lastCheckedAt": "2026-12-04T02:08:43.631Z",
+        "lastCheckedAt": "2026-12-04T02:16:25.160Z",
         "lastOkAt": "2026-12-04T01:18:18.489Z",
         "removedAt": null,
         "removedReason": "",
@@ -1239,14 +1239,14 @@
         "source": "seed",
         "status": "ok",
         "httpCode": 200,
-        "latencyMs": 941,
+        "latencyMs": 1012,
         "speedBps": 667404,
-        "checks": 31,
-        "okChecks": 31,
+        "checks": 32,
+        "okChecks": 32,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:18:28.960Z",
+        "lastCheckedAt": "2026-12-04T02:20:25.340Z",
         "lastOkAt": "2026-12-04T01:18:28.960Z",
         "removedAt": null,
         "removedReason": "",
@@ -1961,14 +1961,14 @@
         "source": "seed",
         "status": "fast",
         "httpCode": 200,
-        "latencyMs": 793,
+        "latencyMs": 762,
         "speedBps": 1213163,
-        "checks": 14,
-        "okChecks": 14,
+        "checks": 15,
+        "okChecks": 15,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:58:23.430Z",
+        "lastCheckedAt": "2026-12-04T02:24:24.773Z",
         "lastOkAt": "2026-12-04T01:19:22.031Z",
         "removedAt": null,
         "removedReason": "",
@@ -2313,14 +2313,14 @@
         "source": "seed",
         "status": "ok",
         "httpCode": 200,
-        "latencyMs": 1086,
+        "latencyMs": 943,
         "speedBps": 668309,
-        "checks": 13,
-        "okChecks": 13,
+        "checks": 14,
+        "okChecks": 14,
         "failStreak": 0,
         "slowStreak": 0,
         "webOk": false,
-        "lastCheckedAt": "2026-12-04T01:42:24.725Z",
+        "lastCheckedAt": "2026-12-04T02:23:25.299Z",
         "lastOkAt": "2026-12-04T01:19:39.954Z",
         "removedAt": null,
         "removedReason": "",
@@ -11430,32 +11430,32 @@
       },
       "2026-12-04": {
         "site": {
-          "t": 58,
-          "ok": 58
+          "t": 67,
+          "ok": 67
         },
         "engine": {
-          "t": 58,
-          "ok": 58
+          "t": 67,
+          "ok": 67
         },
         "mirrors": {
-          "t": 58,
-          "ok": 58
+          "t": 67,
+          "ok": 67
         },
         "web": {
-          "t": 58,
-          "ok": 58
+          "t": 67,
+          "ok": 67
         },
         "crawler": {
-          "t": 58,
-          "ok": 58
+          "t": 67,
+          "ok": 67
         },
         "trending": {
-          "t": 58,
-          "ok": 56
+          "t": 67,
+          "ok": 65
         },
         "archive": {
-          "t": 58,
-          "ok": 58
+          "t": 67,
+          "ok": 67
         }
       }
     },
@@ -11758,32 +11758,32 @@
       },
       "2026-12-04T10": {
         "site": {
-          "t": 16,
-          "ok": 16
+          "t": 25,
+          "ok": 25
         },
         "engine": {
-          "t": 16,
-          "ok": 16
+          "t": 25,
+          "ok": 25
         },
         "mirrors": {
-          "t": 16,
-          "ok": 16
+          "t": 25,
+          "ok": 25
         },
         "web": {
-          "t": 16,
-          "ok": 16
+          "t": 25,
+          "ok": 25
         },
         "crawler": {
-          "t": 16,
-          "ok": 16
+          "t": 25,
+          "ok": 25
         },
         "trending": {
-          "t": 16,
-          "ok": 16
+          "t": 25,
+          "ok": 25
         },
         "archive": {
-          "t": 16,
-          "ok": 16
+          "t": 25,
+          "ok": 25
         }
       }
     },
@@ -11798,8 +11798,8 @@
       "lastSyncAt": null
     },
     "lastFullAt": "2026-12-04T01:20:08.159Z",
-    "lastSampleAt": "2026-12-04T02:15:25.002Z",
-    "sampleCursor": 244
+    "lastSampleAt": "2026-12-04T02:24:24.773Z",
+    "sampleCursor": 253
   },
   "reports": [
     {
