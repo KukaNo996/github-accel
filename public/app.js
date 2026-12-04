@@ -517,7 +517,7 @@ function proxyGuidePath(target, mode) {
   if (SHARE_CODE) q.set('sharecode', SHARE_CODE);
   if (target) q.set('u', target);
   if (mode) q.set('mode', mode);
-  return '/p?' + q.toString();
+  return '/proxy?' + q.toString();
 }
 
 function proxyGuideUrl(target, mode) {
@@ -1188,7 +1188,7 @@ function generate(urlOverride, opts = {}) {
         const full = h.baseUrl.replace(/\/+$/, '') + '/' + url;
         const short = full.replace(/^https:\/\//, '');
         // 网页类目标优先走镜像网页代理；镜像不支持时回落到站内 /web 代理
-        const actionUrl = fileTarget ? full : h.webOk ? h.baseUrl + url : '/web?u=' + encodeURIComponent(url);
+        const actionUrl = fileTarget ? full : h.webOk ? h.baseUrl + url : proxyGuidePath(url);
         return `
         <div class="gen-row" style="animation-delay:${i * 30}ms">
           <span class="g-idx">${i + 1}</span>
@@ -1442,7 +1442,7 @@ async function openRepo(raw) {
 /** 内嵌网页模式 */
 function loadWeb(full) {
   const target = 'https://github.com/' + full;
-  const src = '/web?u=' + encodeURIComponent(target);
+  const src = proxyGuidePath(target);
 
   $('#webWrap').hidden = false;
   $('#repoState').hidden = true;
@@ -1941,7 +1941,7 @@ function renderRank(d, meta, tab, animate = true) {
 
   list.innerHTML = items
     .map((it, i) => {
-      const proxied = '/web?u=' + encodeURIComponent(it.url);
+      const proxied = proxyGuidePath(it.url);
       const right =
         tab === 'all'
           ? `<span class="r-stars">★ ${compactNum(it.stars)}</span>`

@@ -540,9 +540,10 @@ async function handleApi(req, res, url) {
       return res.end('<meta charset="utf-8"><p style="font:14px sans-serif;padding:20px">访问过于频繁，请稍后再试</p>');
     }
     try {
-      const page = await webproxy.render(u);
+      // 复用统一路由的选路、失败切换与结果缓存，避免 /web 与 /proxy 行为分叉
+      const page = await proxyRouter.renderWebPage(u);
       if (url.searchParams.get('check')) {
-        return sendJson(res, 200, { ok: true, via: page.via, target: page.target });
+        return sendJson(res, 200, { ok: true, via: page.host, target: u, cached: page.cached });
       }
       const body = Buffer.from(page.html, 'utf8');
       res.writeHead(200, {
@@ -552,8 +553,10 @@ async function handleApi(req, res, url) {
         'X-Frame-Options': 'SAMEORIGIN',
         // 允许 https 图片/样式/字体（GitHub 静态资源在 github.githubassets.com），
         // 但仍禁止脚本执行，避免代理页变成 XSS 载体。
-        'Content-Security-Policy':
-          "default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https: data:; font-src https: data:; media-src https:; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+        'Content-Security-Policy': proxyRouter.WEB_CSP,
+        'X-Proxy-Host': page.host,
+        'X-Proxy-Attempts': String(page.attempts),
+        'X-Proxy-Cache': page.cached ? 'hit' : 'miss',
       });
       return res.end(body);
     } catch (e) {
