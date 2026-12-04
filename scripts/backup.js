@@ -33,15 +33,40 @@ function withShare(p) {
   return `${BASE}${p}${p.includes('?') ? '&' : '?'}sharecode=${encodeURIComponent(SHARECODE)}`;
 }
 
-async function getJson(p, timeoutMs = 60000) {
+async function getJsonOnce(p, timeoutMs) {
   const res = await fetch(withShare(p), { signal: AbortSignal.timeout(timeoutMs) });
   const text = await res.text();
-  if (!res.ok) throw new Error(`${p} -> HTTP ${res.status} ${text.slice(0, 120)}`);
+  if (!res.ok) {
+    const err = new Error(`${p} -> HTTP ${res.status} ${text.slice(0, 120)}`);
+    err.status = res.status;
+    throw err;
+  }
   try {
     return JSON.parse(text);
   } catch {
     throw new Error(`${p} -> 非 JSON 响应：${text.slice(0, 120)}`);
   }
+}
+
+/**
+ * 拉取 JSON，带重试：网络抖动、超时、5xx 各重试两次（退避 1.5s / 4s）。
+ * 4xx 属于确定性结果（如接口未发布返回 404），不重试，避免无谓等待。
+ */
+async function getJson(p, timeoutMs = 60000, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await getJsonOnce(p, timeoutMs);
+    } catch (e) {
+      lastErr = e;
+      const deterministic = e.status >= 400 && e.status < 500;
+      if (deterministic || i === attempts - 1) break;
+      const wait = i === 0 ? 1500 : 4000;
+      console.log(`  拉取失败（${e.message}），${wait / 1000}s 后重试（第 ${i + 2}/${attempts} 次）`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  throw lastErr;
 }
 
 function stamp(d = new Date()) {
