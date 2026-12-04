@@ -2884,3 +2884,69 @@ html.reward-open, html.reward-open body { overflow: hidden; }
   .tool-item { flex-wrap: wrap; }
   .tool-desc { order: 3; width: 100%; }
 }
+
+/* ============ 工具站独立页面 ============ */
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+
+/* ============ 功能说明页面 ============ */
+.about-hero { padding: 18px 16px; }
+.about-lead { margin: 0; font-size: 14px; line-height: 1.85; color: var(--text-dim); }
+.about-lead b { color: var(--text); }
+.about-sub { margin: 10px 0 0; font-size: 12px; color: var(--muted); line-height: 1.7; }
+.about-steps {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.about-steps li { font-size: 13px; color: var(--text-dim); line-height: 1.75; }
+.about-steps b { color: var(--text); }
+.about-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.about-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card-2);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.about-item:hover { border-color: var(--border-strong); background: var(--bg-soft); }
+.about-item b { font-size: 13px; color: var(--text); font-weight: 600; }
+.about-item span { font-size: 11.5px; color: var(--muted); line-height: 1.65; }
+.about-list {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.about-list li { font-size: 12.5px; color: var(--text-dim); line-height: 1.75; }
+.about-list b { color: var(--text); }
+.about-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+.about-table th,
+.about-table td { text-align: left; padding: 8px 10px; border-top: 1px solid var(--border); color: var(--text-dim); }
+.about-table th { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.about-table code { font-family: var(--mono); font-size: 11.5px; color: var(--text); }
+.about-faq { margin: 10px 0 0; }
+.about-faq dt { margin-top: 12px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.about-faq dd { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.75; }
+.about-disclaimer { padding: 14px 16px; font-size: 11.5px; color: var(--muted); line-height: 1.8; }
+
+@media (max-width: 560px) {
+  .tool-grid { grid-template-columns: 1fr; }
+  .about-grid { grid-template-columns: 1fr; }
+}

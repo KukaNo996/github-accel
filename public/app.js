@@ -255,7 +255,7 @@ function switchView(view) {
   const mb = $('#moreBtn');
   const mm = $('#moreMenu');
   if (mb && mm) {
-    const inMore = ['report', 'check', 'status', 'monitor'].includes(view);
+    const inMore = ['report', 'check', 'status', 'monitor', 'tools', 'about'].includes(view);
     mb.classList.toggle('active', inMore);
     $$('#moreMenu [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     mm.hidden = true;
@@ -264,7 +264,7 @@ function switchView(view) {
 
   const dmb = $('#dockMoreBtn');
   if (dmb) {
-    dmb.classList.toggle('active', ['guide', 'monitor', 'report', 'check', 'status'].includes(view));
+    dmb.classList.toggle('active', ['guide', 'monitor', 'report', 'check', 'status', 'tools', 'about'].includes(view));
     const ds = $('#dockSheet');
     if (ds) ds.hidden = true;
     dmb.setAttribute('aria-expanded', 'false');
@@ -704,13 +704,29 @@ function renderContrib() {
   }).join('');
 }
 
-/** 首页工具站区块：与镜像分开展示，点击直接打开站点 */
+/** 工具站：首页只放前 4 个，独立页面展示全部，点击直接打开站点 */
 function renderTools() {
   const head = $('#toolsHead');
   const box = $('#toolList');
+  const grid = $('#toolGrid');
   if (!head || !box) return;
 
-  const tools = (S.data.hosts || []).filter((h) => isTool(h) && h.status !== 'removed');
+  const tools = (S.data.hosts || [])
+    .filter((h) => isTool(h) && h.status !== 'removed')
+    .sort((a, b) => (b.okChecks / (b.checks || 1)) - (a.okChecks / (a.checks || 1)));
+
+  const LABEL = { fast: '极速', ok: '可用', slow: '偏慢', down: '异常' };
+  const card = (h) => `<a class="tool-item" href="${esc(h.baseUrl)}" target="_blank" rel="noopener">
+        <span class="tool-main">
+          <span class="tool-name">${esc(h.name || h.host)}<em>${esc(h.host)}</em></span>
+          <span class="tool-desc">提供页面代理、Clone 或文件加速入口，不计入镜像排名</span>
+        </span>
+        <span class="tool-state" data-s="${h.status}">${LABEL[h.status] || h.status}</span>
+        <span class="tool-go">打开 ↗</span>
+      </a>`;
+
+  if (grid) grid.innerHTML = tools.map(card).join('');
+
   if (!tools.length) {
     head.hidden = true;
     box.hidden = true;
@@ -718,22 +734,10 @@ function renderTools() {
     return;
   }
 
-  const LABEL = { fast: '极速', ok: '可用', slow: '偏慢', down: '异常' };
   head.hidden = false;
   box.hidden = false;
-  box.innerHTML = tools
-    .sort((a, b) => (b.okChecks / (b.checks || 1)) - (a.okChecks / (a.checks || 1)))
-    .map(
-      (h) => `<a class="tool-item" href="${esc(h.baseUrl)}" target="_blank" rel="noopener">
-        <span class="tool-main">
-          <span class="tool-name">${esc(h.name || h.host)}<em>${esc(h.host)}</em></span>
-          <span class="tool-desc">提供页面代理、Clone 或文件加速入口，不计入镜像排名</span>
-        </span>
-        <span class="tool-state" data-s="${h.status}">${LABEL[h.status] || h.status}</span>
-        <span class="tool-go">打开 ↗</span>
-      </a>`
-    )
-    .join('');
+  // 首页只展示前 4 个，完整列表在「全部工具站」页面
+  box.innerHTML = tools.slice(0, 4).map(card).join('');
 }
 
 /** 点按方格 → 下方说明行显示该镜像当前状态 */

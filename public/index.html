@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0a0c11">
 <meta name="description" content="Github Go —— GitHub 加速镜像导航：实时监测加速站可用性与速度，自动剔除失效镜像，内置网页代理与开源榜单。">
 <title>Github Go · GitHub 加速镜像导航</title>
-<link rel="stylesheet" href="/style.css?v=20261131AN">
+<link rel="stylesheet" href="/style.css?v=20261131AO">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230d1117'/><path d='M9.5 10v12' stroke='%238b949e' stroke-width='3' stroke-linecap='round'/><circle cx='9.5' cy='9.6' r='3.4' fill='%233fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='%23484f58'/><path d='M9.5 16h5.6' stroke='%233fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='%23e6edf3'/></svg>">
 </head>
 <body>
@@ -37,6 +37,8 @@
           <button data-view="report" role="menuitem">上报镜像</button>
           <button data-view="check" role="menuitem">网络检测</button>
           <button data-view="status" role="menuitem">服务状态</button>
+          <button data-view="tools" role="menuitem">工具站</button>
+          <button data-view="about" role="menuitem">功能说明</button>
         </div>
       </div>
     </nav>
@@ -114,7 +116,7 @@
 
     <div class="section-head" id="toolsHead" hidden>
       <h2>工具站</h2>
-      <span class="hint">提供 API、Git Clone、页面代理等能力，不参与镜像测速排名</span>
+      <button class="link-btn" data-goto="tools">全部工具站 →</button>
     </div>
     <div id="toolList" class="tool-list" hidden></div>
   </section>
@@ -655,6 +657,130 @@
     </div>
   </section>
 
+  <section class="view" id="view-tools" hidden>
+    <div class="section-head">
+      <h2>工具站</h2>
+      <span class="hint">提供 API、Git Clone、页面代理等能力，不参与镜像测速排名</span>
+    </div>
+    <div class="tool-grid" id="toolGrid"></div>
+    <div class="card friend-note">
+      工具站由第三方维护，功能与可用性以对方为准；本站只做入口聚合，不代理其内容，也不对其稳定性负责。
+    </div>
+  </section>
+
+  <section class="view" id="view-about" hidden>
+    <div class="section-head">
+      <h2>功能说明</h2>
+      <span class="hint">这个站点做什么、怎么用、边界在哪</span>
+    </div>
+
+    <div class="card about-hero">
+      <p class="about-lead">
+        Github Go 是一个 GitHub 加速镜像的<b>导航与实时监测</b>站点：持续检测各镜像站的可用性与下载速度，
+        失效自动剔除、恢复自动回流，并提供统一代理入口、网页浏览、开源热榜与服务监控。
+      </p>
+      <p class="about-sub">它不存储、不分发任何仓库内容，只负责"帮你找到此刻最快、最稳的入口"。</p>
+    </div>
+
+    <div class="card">
+      <h2>三步上手</h2>
+      <ol class="about-steps">
+        <li><b>要下载文件</b>：把 GitHub 链接粘到首页「加速任意链接」，点生成，复制给出的加速地址即可。</li>
+        <li><b>要一直用同一个入口</b>：用「代理」页的统一代理地址，把目标链接作为参数拼在后面，适合脚本与工具长期使用。</li>
+        <li><b>要看哪个镜像还活着</b>：进「镜像」页，按可用 / 极速 / 网页 / 异常筛选，或用「为你测速」用本机网络实测。</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2>功能清单</h2>
+      <div class="about-grid">
+        <button type="button" class="about-item" data-goto="accel">
+          <b>加速链接生成</b>
+          <span>粘贴任意 GitHub 链接，按文件 / 网页类型给出候选镜像地址，含失败自动切换的流式模式。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="guide">
+          <b>统一代理入口</b>
+          <span>一个地址按目标类型分流：网页返回重写页面，文件跳转最优镜像；支持四种目标传入形态。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="mirrors">
+          <b>镜像目录与测速</b>
+          <span>按健康度排序，展示延迟、速度、成功率与检测时间；支持筛选、搜索与本机实测。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="repo">
+          <b>网页浏览代理</b>
+          <span>github.com 打不开时，在站内直接浏览仓库页面、文件列表与 Release。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="rank">
+          <b>开源热榜</b>
+          <span>本周增长榜与高星总榜，可直接跳到对应仓库的加速地址。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="monitor">
+          <b>运行监控</b>
+          <span>代理请求量、成功率、P95 延迟、流量与按镜像的调用统计，含最近错误日志。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="report">
+          <b>镜像上报</b>
+          <span>提交新镜像地址，服务端实测通过后自动收录；失败会给出具体原因与建议。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="status">
+          <b>服务状态</b>
+          <span>整体可用率、组件健康与历史时段，用来判断"是我网络问题还是站点问题"。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="tools">
+          <b>工具站</b>
+          <span>提供 API、Git Clone、页面代理等能力的第三方站点，单独归类，不参与镜像排名。</span>
+        </button>
+        <button type="button" class="about-item" data-goto="friends">
+          <b>友情链接</b>
+          <span>同类工具的收录页，内容与可用性由对方维护。</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>检测与更新机制</h2>
+      <ul class="about-list">
+        <li><b>分片滚动复检</b>：每批只测约 20% 的节点，每 10 分钟推进一批，约一小时完整覆盖一次；打开页面不会触发全量重测。</li>
+        <li><b>高频抽样</b>：每分钟对 1 个节点做轻量校验，用于快速感知整体可用性变化，不参与剔除判定。</li>
+        <li><b>剔除规则</b>：完整检测中连续 3 次失败判为异常、连续 2 轮低速移出目录；被剔除的每 30 分钟复检一次，恢复即自动回流。</li>
+        <li><b>同站保护</b>：同一节点两次完整检测间隔不少于 30 分钟，避免短时间内重复请求触发对方风控。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>统一代理的参数</h2>
+      <table class="about-table">
+        <thead><tr><th>用法</th><th>示例</th></tr></thead>
+        <tbody>
+          <tr><td>根路径前缀</td><td><code>/https://github.com/owner/repo</code></td></tr>
+          <tr><td>路径式</td><td><code>/proxy/github.com/owner/repo</code></td></tr>
+          <tr><td>查询式</td><td><code>/proxy?u=&lt;编码后的目标&gt;</code></td></tr>
+          <tr><td>流式转发</td><td><code>/proxy?u=&lt;目标&gt;&amp;mode=stream</code></td></tr>
+        </tbody>
+      </table>
+      <p class="about-sub">只支持 GitHub 域名（github.com、raw、codeload、objects、gist）；不是 HTTP/SOCKS 代理，不能填进系统代理设置。</p>
+    </div>
+
+    <div class="card">
+      <h2>常见问题</h2>
+      <dl class="about-faq">
+        <dt>生成出来的地址打不开？</dt>
+        <dd>该镜像可能刚失效。回首页重新生成即可取到当前可用的一批，或改用「代理」页的统一入口。</dd>
+        <dt>为什么有的镜像显示"低速"？</dt>
+        <dd>低于 280 KB/s 记为低速，连续两轮低速会被移出目录；网络波动时建议换一个或稍后再试。</dd>
+        <dt>能不能配置成系统代理？</dt>
+        <dd>不能。本站在 URL 层做重写与跳转，不支持 CONNECT 隧道，无法充当系统级代理。</dd>
+        <dt>数据多久更新？</dt>
+        <dd>抽样每分钟一次，完整覆盖约一小时一轮，页面每 20 秒刷新一次，显示的是最近一次检测结果。</dd>
+      </dl>
+    </div>
+
+    <div class="card about-disclaimer">
+      本站仅聚合公开镜像站点并提供导航，不存储、不分发任何仓库内容；仓库与项目版权归原作者所有。
+      镜像可用性由第三方站点决定，收录不代表背书。
+    </div>
+  </section>
+
   <section class="view" id="view-friends" hidden>
     <div class="section-head">
       <h2>友情链接</h2>
@@ -707,6 +833,8 @@
   <button data-view="report" role="menuitem">上报镜像</button>
   <button data-view="check" role="menuitem">网络检测</button>
   <button data-view="status" role="menuitem">服务状态</button>
+  <button data-view="tools" role="menuitem">工具站</button>
+  <button data-view="about" role="menuitem">功能说明</button>
 </div>
 
 <!-- 详情抽屉 -->
@@ -757,7 +885,9 @@
     <button data-goto="rank">开源热榜</button>
     <button data-goto="report">上报镜像</button>
     <button data-goto="status">服务状态</button>
+    <button data-goto="tools">工具站</button>
     <button data-goto="friends">友情链接</button>
+    <button data-goto="about">功能说明</button>
   </nav>
 
   <nav class="sf-col" aria-label="开放数据">
@@ -773,6 +903,6 @@
   </div>
 </footer>
 
-<script src="/app.js?v=20261131AN"></script>
+<script src="/app.js?v=20261131AO"></script>
 </body>
 </html>
