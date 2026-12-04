@@ -50,6 +50,10 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 数据外送只走 GitHub（私有仓库），不依赖其他网盘通道。`backup:archive` 会在内容变化时自动
 `git add backups/latest.json && git commit && git push origin main`，提交信息含主机数与记录数。
 
+推送遇到代理 502 或 TLS 握手失败时脚本会自动降级重试：常规推送 → HTTP/1.1 → 绕过本地代理直连，
+每级退避后重试，全部失败才提示手动命令。需要强制重新归档（内容未变）时用
+`node scripts/backup.js --archive --force`。
+
 完整链路：`备份 → 换环境 clone → npm run restore → npm start`。
 
 ## 发布到线上
