@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0a0c11">
 <meta name="description" content="Github Go —— GitHub 加速镜像导航：实时监测加速站可用性与速度，自动剔除失效镜像，内置网页代理与开源榜单。">
 <title>Github Go · GitHub 加速镜像导航</title>
-<link rel="stylesheet" href="/style.css?v=20261131AM">
+<link rel="stylesheet" href="/style.css?v=20261131AN">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230d1117'/><path d='M9.5 10v12' stroke='%238b949e' stroke-width='3' stroke-linecap='round'/><circle cx='9.5' cy='9.6' r='3.4' fill='%233fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='%23484f58'/><path d='M9.5 16h5.6' stroke='%233fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='%23e6edf3'/></svg>">
 </head>
 <body>
@@ -111,6 +111,12 @@
       <button class="link-btn" data-goto="mirrors">全部镜像 →</button>
     </div>
     <div id="topMirrors" class="top-list"></div>
+
+    <div class="section-head" id="toolsHead" hidden>
+      <h2>工具站</h2>
+      <span class="hint">提供 API、Git Clone、页面代理等能力，不参与镜像测速排名</span>
+    </div>
+    <div id="toolList" class="tool-list" hidden></div>
   </section>
 
   <!-- ============ 镜像 ============ -->
@@ -132,6 +138,7 @@
       <button class="filter" data-filter="healthy">可用 <span data-c="healthy">0</span></button>
       <button class="filter" data-filter="fast">极速 <span data-c="fast">0</span></button>
       <button class="filter" data-filter="web">网页 <span data-c="web">0</span></button>
+      <button class="filter" data-filter="tool">工具站 <span data-c="tool">0</span></button>
       <button class="filter" data-filter="down">异常 <span data-c="down">0</span></button>
       <button class="filter" data-filter="removed">已剔除 <span data-c="removed">0</span></button>
     </div>
@@ -766,6 +773,6 @@
   </div>
 </footer>
 
-<script src="/app.js?v=20261131AM"></script>
+<script src="/app.js?v=20261131AN"></script>
 </body>
 </html>

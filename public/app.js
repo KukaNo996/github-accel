@@ -631,6 +631,8 @@ function render() {
   const cover = sh && sh.total ? ` · 滚动复检 ${sh.testedInCycle}/${sh.total}` : '';
   $('#heroTime').textContent = (d.updatedAt ? '更新于 ' + relTime(d.updatedAt) : '首次检测中') + cover;
 
+  renderTools();
+
   const running = d.progress && d.progress.running;
   $('#progressBar').hidden = !running;
   $('#refreshBtn').classList.toggle('spinning', !!running);
@@ -671,7 +673,8 @@ function renderContrib() {
   const el = $('#contrib');
   if (!el || !S.data) return;
 
-  const hosts = S.data.hosts.slice();
+  // 工具站不参与健康矩阵，矩阵只反映镜像可用性
+  const hosts = S.data.hosts.filter((h) => !isTool(h));
   const byStatus = new Map();
   for (const h of hosts) {
     if (!byStatus.has(h.status)) byStatus.set(h.status, []);
@@ -699,6 +702,38 @@ function renderContrib() {
         <span class="crow-num">${list.length}</span>
       </div>`;
   }).join('');
+}
+
+/** 首页工具站区块：与镜像分开展示，点击直接打开站点 */
+function renderTools() {
+  const head = $('#toolsHead');
+  const box = $('#toolList');
+  if (!head || !box) return;
+
+  const tools = (S.data.hosts || []).filter((h) => isTool(h) && h.status !== 'removed');
+  if (!tools.length) {
+    head.hidden = true;
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+
+  const LABEL = { fast: '极速', ok: '可用', slow: '偏慢', down: '异常' };
+  head.hidden = false;
+  box.hidden = false;
+  box.innerHTML = tools
+    .sort((a, b) => (b.okChecks / (b.checks || 1)) - (a.okChecks / (a.checks || 1)))
+    .map(
+      (h) => `<a class="tool-item" href="${esc(h.baseUrl)}" target="_blank" rel="noopener">
+        <span class="tool-main">
+          <span class="tool-name">${esc(h.name || h.host)}<em>${esc(h.host)}</em></span>
+          <span class="tool-desc">提供页面代理、Clone 或文件加速入口，不计入镜像排名</span>
+        </span>
+        <span class="tool-state" data-s="${h.status}">${LABEL[h.status] || h.status}</span>
+        <span class="tool-go">打开 ↗</span>
+      </a>`
+    )
+    .join('');
 }
 
 /** 点按方格 → 下方说明行显示该镜像当前状态 */
@@ -774,6 +809,8 @@ function renderTop() {
   );
 }
 
+const isTool = (h) => h.kind === 'portal';
+
 function rate(h) {
   if (!h.checks) return 0;
   return Math.round((h.okChecks / h.checks) * 100);
@@ -782,12 +819,14 @@ function rate(h) {
 function renderFilters() {
   const hosts = S.data.hosts;
   const active = hosts.filter((h) => h.status !== 'removed');
+  const mirror = active.filter((h) => !isTool(h));
   const counts = {
-    all: active.length,
-    healthy: active.filter((h) => h.status === 'fast' || h.status === 'ok').length,
-    fast: active.filter((h) => h.status === 'fast').length,
-    web: active.filter((h) => h.webOk).length,
-    down: active.filter((h) => h.status === 'down' || h.status === 'slow').length,
+    all: mirror.length,
+    tool: active.filter(isTool).length,
+    healthy: mirror.filter((h) => h.status === 'fast' || h.status === 'ok').length,
+    fast: mirror.filter((h) => h.status === 'fast').length,
+    web: mirror.filter((h) => h.webOk).length,
+    down: mirror.filter((h) => h.status === 'down' || h.status === 'slow').length,
     removed: hosts.filter((h) => h.status === 'removed').length,
   };
   $$('#filters .filter').forEach((f) => {
@@ -800,8 +839,10 @@ function filteredHosts() {
   let list = S.data.hosts.slice();
   const f = S.filter;
   if (f === 'removed') list = list.filter((h) => h.status === 'removed');
+  else if (f === 'tool') list = list.filter((h) => h.status !== 'removed' && isTool(h));
   else {
-    list = list.filter((h) => h.status !== 'removed');
+    // 工具站只在「工具站」分类里出现，避免和镜像混排
+    list = list.filter((h) => h.status !== 'removed' && !isTool(h));
     if (f === 'healthy') list = list.filter((h) => h.status === 'fast' || h.status === 'ok');
     if (f === 'fast') list = list.filter((h) => h.status === 'fast');
     if (f === 'web') list = list.filter((h) => h.webOk || h.kind === 'portal');
