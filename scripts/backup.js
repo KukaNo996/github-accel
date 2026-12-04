@@ -27,6 +27,7 @@ const argBase = process.argv.find((a) => a.startsWith('--base='));
 const BASE = (argBase ? argBase.slice(7) : 'https://github-accel.app.workbuddy.host').replace(/\/+$/, '');
 const SHARECODE = process.env.SHARECODE || 'GJ7PPK7UAM';
 const ARCHIVE = process.argv.includes('--archive');
+const FORCE = process.argv.includes('--force'); // 与 --archive 同用：内容未变也重新归档
 
 function withShare(p) {
   return `${BASE}${p}${p.includes('?') ? '&' : '?'}sharecode=${encodeURIComponent(SHARECODE)}`;
@@ -133,7 +134,7 @@ function archive(bundle) {
     prev = null;
   }
 
-  if (prev === JSON.stringify(slim)) {
+  if (!FORCE && prev === JSON.stringify(slim)) {
     console.log('\n归档：内容与 backups/latest.json 一致，跳过提交');
     return;
   }
@@ -141,15 +142,73 @@ function archive(bundle) {
   fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
   fs.writeFileSync(target, JSON.stringify(bundle, null, 2));
 
-  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' });
   try {
-    git(['add', 'backups/latest.json']);
+    gitRun(['add', 'backups/latest.json']);
     const msg = `备份 ${new Date().toISOString().slice(0, 10)}（${bundle.state.hosts.length} 主机 / ${bundle.reports.length} 条记录）`;
-    git(['commit', '-m', msg]);
-    git(['push', 'origin', 'main']);
-    console.log(`\n归档：已提交并推送 → ${msg}`);
+    gitRun(['commit', '-m', msg]);
   } catch (e) {
-    console.warn('\n归档：git 操作失败，文件已就地更新，需手动提交');
+    console.warn('\n归档：提交失败，文件已就地更新');
     console.warn(String(e.stderr || e.message).trim().slice(0, 300));
+    return;
   }
+
+  const pushed = pushWithRetry();
+  if (pushed.ok) {
+    console.log(`\n归档：已推送（${pushed.via}）`);
+    if (pushed.attempts > 1) console.log(`  前 ${pushed.attempts - 1} 次失败，已自动切换策略`);
+  } else {
+    console.warn('\n归档：推送失败，提交已在本地，稍后可手动重试');
+    console.warn('  可执行：git -c http.proxy= -c https.proxy= push origin main');
+    console.warn(String(pushed.error || '').trim().slice(0, 300));
+  }
+}
+
+/** 统一的 git 调用：限制超时，避免网络异常时长时间挂起 */
+function gitRun(args, extra = {}) {
+  return execFileSync('git', args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: 'pipe',
+    timeout: 90_000,
+    ...extra,
+  });
+}
+
+/** 同步等待，避免用 async 打断脚本的直线流程 */
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * 推送失败自动重试：
+ *   1. 常规推送
+ *   2. 强制 HTTP/1.1（部分代理对 HTTP/2 隧道不友好）
+ *   3. 绕过本地代理直连（代理返回 502/握手失败时最有效）
+ * 每次失败后短暂退避，全部失败才返回错误。
+ */
+function pushWithRetry() {
+  const directEnv = { ...process.env };
+  for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) delete directEnv[k];
+
+  const plans = [
+    { via: '常规', args: ['push', 'origin', 'main'] },
+    { via: 'HTTP/1.1', args: ['-c', 'http.version=HTTP/1.1', 'push', 'origin', 'main'] },
+    { via: '直连', args: ['-c', 'http.proxy=', '-c', 'https.proxy=', 'push', 'origin', 'main'], env: directEnv },
+  ];
+
+  let lastError = '';
+  for (let i = 0; i < plans.length; i += 1) {
+    const plan = plans[i];
+    try {
+      gitRun(plan.args, plan.env ? { env: plan.env } : {});
+      return { ok: true, via: plan.via, attempts: i + 1 };
+    } catch (e) {
+      lastError = String(e.stderr || e.message);
+      if (i < plans.length - 1) {
+        console.log(`  推送失败（${plan.via}），${1.5 * (i + 1)}s 后改用「${plans[i + 1].via}」重试`);
+        sleepSync(1500 * (i + 1));
+      }
+    }
+  }
+  return { ok: false, attempts: plans.length, error: lastError };
 }
