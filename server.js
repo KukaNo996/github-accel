@@ -422,6 +422,27 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true, items: reports.list(20), stats: reports.stats() });
   }
 
+  /**
+   * 全量导出：镜像状态 + 上报记录，用于备份与「导入后一键重建站点」。
+   * 备份的 state.hosts / reports 可直接写回 seed/state.json、seed/reports.json，
+   * 重新发布后运行期目录会按种子初始化，得到与导出时一致的站点。
+   * 若设置了 BACKUP_TOKEN，则必须带 ?token= 才能读取。
+   */
+  if (route === '/api/admin/export' && req.method === 'GET') {
+    const need = process.env.BACKUP_TOKEN || '';
+    if (need && (url.searchParams.get('token') || '') !== need) {
+      return sendJson(res, 401, { ok: false, error: '无权访问' });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      kind: 'github-accel-backup',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      state: engine.state,
+      reports: reports.all(),
+    });
+  }
+
   /* ---------------- 网络检测 ---------------- */
 
   if (route === '/api/netcheck' && req.method === 'GET') {
