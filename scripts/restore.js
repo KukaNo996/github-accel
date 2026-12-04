@@ -14,7 +14,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const SEED_DIR = path.join(ROOT, 'seed');
+// 允许通过 SEED_DIR 指向其他目录（测试或迁移时避免改动仓库内种子）
+const SEED_DIR = process.env.SEED_DIR ? path.resolve(process.env.SEED_DIR) : path.join(ROOT, 'seed');
 
 const file = process.argv[2];
 const apply = process.argv.includes('--apply');
