@@ -1,24 +1,84 @@
 #!/usr/bin/env bash
-# 一键部署（Docker）：构建镜像并后台启动，数据落在 ./data
+# 一键部署：优先 Docker；未安装 Docker 时自动回退到 Node 直启
+#
+#   ./deploy.sh              # 自动选择（Docker > Node）
+#   ./deploy.sh --docker     # 强制 Docker
+#   ./deploy.sh --node       # 强制 Node（后台运行，日志 logs/app.log）
+#
+# 数据统一落在 ./data（SQLite），可用 DATA_DIR 覆盖。
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if [ -f .env ]; then set -a; . ./.env; set +a; fi
-
-command -v docker >/dev/null 2>&1 || { echo "未检测到 docker，请先安装 Docker"; exit 1; }
-
-echo "==> 构建并启动"
-docker compose up -d --build
-
-echo "==> 等待健康检查"
-for i in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:${PORT:-3000}/api/health" >/dev/null 2>&1; then
-    echo "==> 已就绪: http://127.0.0.1:${PORT:-3000}/"
-    docker compose ps
-    exit 0
-  fi
-  sleep 1
+MODE="auto"
+for arg in "$@"; do
+  case "$arg" in
+    --docker) MODE="docker" ;;
+    --node) MODE="node" ;;
+    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "未知参数: $arg（可用 --docker / --node）"; exit 1 ;;
+  esac
 done
 
-echo "!! 启动超时，请查看日志: docker compose logs -f"
+if [ -f .env ]; then set -a; . ./.env; set +a; fi
+export PORT="${PORT:-3000}"
+export DATA_DIR="${DATA_DIR:-./data}"
+HEALTH_URL="http://127.0.0.1:${PORT}/api/health"
+
+wait_health() {
+  local tries="${1:-45}"
+  printf '==> 等待健康检查'
+  for _ in $(seq 1 "$tries"); do
+    if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+      echo " 就绪"
+      echo "==> 访问地址: http://127.0.0.1:${PORT}/"
+      return 0
+    fi
+    printf '.'
+    sleep 1
+  done
+  echo " 超时"
+  return 1
+}
+
+have_docker() { command -v docker >/dev/null 2>&1; }
+
+if [ "$MODE" = "auto" ]; then
+  if have_docker && docker compose version >/dev/null 2>&1; then MODE="docker"; else MODE="node"; fi
+fi
+
+# ---------- Docker 路径 ----------
+if [ "$MODE" = "docker" ]; then
+  have_docker || { echo "未检测到 docker，请改用 ./deploy.sh --node"; exit 1; }
+  docker compose version >/dev/null 2>&1 || { echo "未检测到 docker compose 插件，请改用 ./deploy.sh --node"; exit 1; }
+  echo "==> 模式: Docker"
+  docker compose up -d --build
+  if wait_health 60; then docker compose ps; exit 0; fi
+  echo "!! 启动超时，查看日志: docker compose logs -f"
+  exit 1
+fi
+
+# ---------- Node 路径（无 Docker 回退） ----------
+echo "==> 模式: Node 直启"
+command -v node >/dev/null 2>&1 || { echo "未检测到 node；请安装 Node 22.5+ 或改用 Docker"; exit 1; }
+
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+NODE_MINOR="$(node -p 'process.versions.node.split(".")[1]')"
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 5 ]; }; then
+  echo "!! 当前 Node $(node -v)，内置 SQLite 需 22.5+"; exit 1
+fi
+
+mkdir -p "$DATA_DIR" logs
+
+if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+  echo "==> 服务已在运行: http://127.0.0.1:${PORT}/（如需重启请先停止旧进程）"
+  exit 0
+fi
+
+echo "==> 后台启动"
+nohup node --experimental-sqlite server.js > logs/app.log 2>&1 &
+echo "$!" > logs/app.pid
+echo "    PID $(cat logs/app.pid)，日志 logs/app.log"
+
+if wait_health 45; then exit 0; fi
+echo "!! 启动超时，查看日志: tail -n 50 logs/app.log"
 exit 1

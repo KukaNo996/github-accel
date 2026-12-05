@@ -16,6 +16,6 @@
     "export:cloud": "node scripts/export-cloud.mjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.5.0"
   }
 }

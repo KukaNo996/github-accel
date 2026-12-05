@@ -9,6 +9,7 @@ data/
 node_modules/
 npm-debug.log*
 *.log
+logs/
 
 # 环境变量
 .env
