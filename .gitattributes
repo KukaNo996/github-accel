@@ -1,0 +1,10 @@
+# 统一换行符：避免 Windows 检出后 shell 脚本带 CRLF 导致无法执行
+* text=auto
+
+*.sh      text eol=lf
+Dockerfile text eol=lf
+*.js      text eol=lf
+*.mjs     text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.yml     text eol=lf
