@@ -79,6 +79,91 @@ const CLOUD_PUBLIC = {
   publishableKey: 'wbpk_9aqT1octdDatvZbLrNS8Ng_h0ZFEN3aTmtYmOibkbXTgc9ua5lNAFDU',
 };
 
+
+/* ================= 本地数据适配器（独立部署） =================
+ * 保持原有 from().select()/eq()/insert() 的写法，实际请求打到本站 /api/db/<table>。
+ * 权限在服务端判定，前端不参与授权决策。
+ */
+async function runQuery(state) {
+  const qs = new URLSearchParams();
+  if (state.columns) qs.set('select', state.columns.join(','));
+  state.filters.forEach(([k, v]) => qs.append(k, v));
+  if (state.order) qs.set('order', state.order);
+  if (state.limit) qs.set('limit', String(state.limit));
+  if (state.conflict) qs.set('on_conflict', state.conflict);
+
+  let res;
+  try {
+    res = await fetch('/api/db/' + encodeURIComponent(state.table) + '?' + qs.toString(), {
+      method: state.method,
+      headers: state.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: state.body ? JSON.stringify(state.body) : undefined,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch (e) {
+    return { data: null, error: { message: '网络异常，请稍后重试' } };
+  }
+
+  const j = await res.json().catch(() => null);
+  if (!res.ok || (j && j.error)) {
+    return { data: null, error: { message: (j && j.error && j.error.message) || 'HTTP ' + res.status } };
+  }
+  return { data: (j && j.data) || [], error: null, count: j && j.count };
+}
+
+const DB = {
+  from(table) {
+    const state = { table, columns: null, filters: [], order: null, limit: 0, method: 'GET', body: null, conflict: '' };
+    const api = {
+      select(cols) {
+        if (cols && cols !== '*') state.columns = String(cols).split(',').map((x) => x.trim()).filter(Boolean);
+        return api;
+      },
+      eq(col, val) {
+        state.filters.push([col, 'eq.' + val]);
+        return api;
+      },
+      in(col, list) {
+        state.filters.push([col, 'in.(' + (list || []).join(',') + ')']);
+        return api;
+      },
+      order(col, opts) {
+        state.order = col + (opts && opts.ascending === false ? '.desc' : '.asc');
+        return api;
+      },
+      limit(n) {
+        state.limit = Number(n) || 0;
+        return api;
+      },
+      insert(rows) {
+        state.method = 'POST';
+        state.body = rows;
+        return runQuery(state);
+      },
+      upsert(rows, opts) {
+        state.method = 'POST';
+        state.body = rows;
+        state.conflict = (opts && opts.onConflict) || 'id';
+        return runQuery(state);
+      },
+      update(patch) {
+        state.method = 'PATCH';
+        state.body = patch;
+        return runQuery(state);
+      },
+      delete() {
+        state.method = 'DELETE';
+        return runQuery(state);
+      },
+      then(onFulfilled, onRejected) {
+        return runQuery(state).then(onFulfilled, onRejected);
+      },
+    };
+    return api;
+  },
+};
+
 const AUTH = {
   cloud: null,
   uid: '',
@@ -89,6 +174,8 @@ const AUTH = {
   afterLogin: null,
   busy: false,
   tab: 'login',
+  mandatory: false,
+  admin: false,
 };
 
 function authMessage(text, kind) {
@@ -137,6 +224,8 @@ function openAuthModal(afterLogin) {
   authMessage('');
   modal.hidden = false;
   document.body.classList.add('auth-open');
+  const closeBtn = $('#authClose');
+  if (closeBtn) closeBtn.hidden = Boolean(AUTH.mandatory);
   if (!isSignedIn()) {
     const input = AUTH.tab === 'signup' ? $('#signupEmail') : AUTH.tab === 'code' ? $('#codeEmail') : $('#loginEmail');
     if (input) setTimeout(() => input.focus(), 60);
@@ -144,6 +233,7 @@ function openAuthModal(afterLogin) {
 }
 
 function closeAuthModal() {
+  if (AUTH.mandatory) return; // 全站登录模式下不允许关闭
   const modal = $('#authModal');
   if (modal) modal.hidden = true;
   document.body.classList.remove('auth-open');
@@ -160,71 +250,24 @@ function requireAuth(action) {
 }
 
 function initCloudClient() {
-  const factory = window.WorkBuddyCloud && window.WorkBuddyCloud.createWorkBuddyCloud;
-  if (typeof factory !== 'function') {
-    console.warn('[auth] 云服务 SDK 未加载，登录功能不可用');
-    return false;
-  }
-  try {
-    AUTH.cloud = factory({
-      endpoint: CLOUD_PUBLIC.endpoint,
-      oauthRelayBaseUrl: CLOUD_PUBLIC.oauthRelayBaseUrl,
-      publishableKey: CLOUD_PUBLIC.publishableKey,
-    });
-    return true;
-  } catch (e) {
-    console.warn('[auth] 云服务初始化失败:', e && e.message);
-    return false;
-  }
+  // 独立部署：不再初始化第三方云 SDK，登录态由本站会话 Cookie 维持
+  return true;
 }
 
-/** 生成一次性票据：库里只存哈希，明文只在此刻交给服务端 */
-async function mintTicket() {
-  try {
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    const ticket = Array.from(bytes)
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ticket));
-    const hash = Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-
-    const exp = new Date(Date.now() + 5 * 60_000).toISOString();
-    const { error } = await AUTH.cloud.database.from('proxy_tickets').insert({ ticket_hash: hash, exp });
-    if (error) {
-      console.warn('[auth] 票据写入失败:', error.message);
-      return '';
-    }
-    return ticket;
-  } catch (e) {
-    console.warn('[auth] 票据生成失败:', e && e.message);
-    return '';
-  }
-}
-
-/** 用登录态换路由凭据；sig 只能由服务端签发 */
-async function refreshCredential(session) {
-  if (!AUTH.cloud) return false;
-
-  const user = session && session.user;
-  if (user && user.email) AUTH.email = user.email;
-
+async function issueCredential() {
   const ticket = await mintTicket();
   if (!ticket) {
-    authMessage('无法生成访问票据，请稍后重试或重新登录', 'error');
+    authMessage('无法生成访问票据，请稍后重试', 'error');
     return false;
   }
 
-  const share = SHARE_CODE ? '?sharecode=' + encodeURIComponent(SHARE_CODE) : '';
   let res;
   try {
-    res = await fetch('/api/proxy/grant' + share, {
+    res = await fetch('/api/proxy/grant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ticket }),
+      credentials: 'same-origin',
       cache: 'no-store',
     });
   } catch (e) {
@@ -234,12 +277,7 @@ async function refreshCredential(session) {
 
   const body = await res.json().catch(() => null);
   if (!res.ok || !body || !body.ok) {
-    const msg = (body && body.error) || '获取路由凭据失败（HTTP ' + res.status + '）';
-    authMessage(msg, 'error');
-    if (res.status === 401) {
-      AUTH.uid = '';
-      AUTH.sig = '';
-    }
+    authMessage((body && body.error) || '获取路由凭据失败（HTTP ' + res.status + '）', 'error');
     return false;
   }
 
@@ -252,12 +290,13 @@ async function refreshCredential(session) {
 }
 
 async function restoreAuth() {
-  if (!AUTH.cloud) return;
   try {
-    const { data: session } = await AUTH.cloud.auth.getSession();
-    if (session) {
-      if (session.user && session.user.email) AUTH.email = session.user.email;
-      await refreshCredential(session);
+    const res = await fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' });
+    const j = await res.json();
+    if (j && j.signedIn && j.user) {
+      AUTH.email = j.user.email || '';
+      AUTH.admin = Boolean(j.user.admin);
+      await issueCredential();
     }
   } catch (e) {
     console.warn('[auth] 恢复登录态失败:', e && e.message);
@@ -265,24 +304,14 @@ async function restoreAuth() {
   renderAuthState();
 }
 
-/** 密码登录：注册后无需每次都收验证码 */
+/** 密码登录 */
 async function submitPasswordLogin() {
   if (AUTH.busy) return;
   const email = String(($('#loginEmail') || {}).value || '').trim();
   const password = String(($('#loginPassword') || {}).value || '');
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    authMessage('请输入正确的邮箱地址', 'error');
-    return;
-  }
-  if (!password) {
-    authMessage('请输入密码', 'error');
-    return;
-  }
-  if (!AUTH.cloud) {
-    authMessage('登录组件未加载，请刷新页面后重试', 'error');
-    return;
-  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMessage('请输入正确的邮箱地址', 'error');
+  if (!password) return authMessage('请输入密码', 'error');
 
   AUTH.busy = true;
   const btn = $('#loginSubmit');
@@ -291,7 +320,18 @@ async function submitPasswordLogin() {
     btn.textContent = '登录中…';
   }
 
-  const result = await AUTH.cloud.auth.signInWithPassword({ email, password });
+  let res;
+  try {
+    res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch (e) {
+    res = null;
+  }
 
   AUTH.busy = false;
   if (btn) {
@@ -299,204 +339,23 @@ async function submitPasswordLogin() {
     btn.textContent = '登录';
   }
 
-  if (result.error) {
-    const code = String(result.error.kind || '');
-    const text = String(result.error.message || '');
-    const wrong = /invalid|credential|password|grant/i.test(code + ' ' + text);
-    authMessage(wrong ? '邮箱或密码不正确' : text || '登录失败，请稍后重试', 'error');
-    return;
-  }
+  if (!res) return authMessage('网络异常，请稍后重试', 'error');
+  const j = await res.json().catch(() => null);
+  if (!res.ok || !j || !j.ok) return authMessage((j && j.error) || '登录失败，请稍后重试', 'error');
 
-  await finishLogin(result.data, email);
+  AUTH.email = (j.user && j.user.email) || email;
+  AUTH.admin = Boolean(j.user && j.user.admin);
+  await finishLogin();
 }
 
-/** 验证码登录：不想记密码时使用，未注册邮箱验证后自动建号 */
-async function sendLoginCode() {
-  if (AUTH.busy) return;
-  const email = String(($('#codeEmail') || {}).value || '').trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    authMessage('请输入正确的邮箱地址', 'error');
-    return;
-  }
-  if (!AUTH.cloud) {
-    authMessage('登录组件未加载，请刷新页面后重试', 'error');
-    return;
-  }
-
-  AUTH.busy = true;
-  const btn = $('#codeSendCode');
-  const original = btn ? btn.textContent : '';
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '发送中…';
-  }
-  authMessage('');
-
-  const sent = await AUTH.cloud.auth.sendOtp({ email });
-  AUTH.busy = false;
-
-  if (sent.error) {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = original;
-    }
-    authMessage(sent.error.message || '验证码发送失败', 'error');
-    return;
-  }
-
-  AUTH.pendingCode = {
-    email,
-    verificationId: sent.data.verificationId,
-    isExistingUser: sent.data.isExistingUser,
-  };
-  authMessage('验证码已发送，请查收邮箱', 'ok');
-  const input = $('#codeCode');
-  if (input) input.focus();
-
-  let left = 60;
-  if (btn) {
-    btn.textContent = left + ' 秒后重发';
-    const timer = setInterval(() => {
-      left -= 1;
-      if (left <= 0) {
-        clearInterval(timer);
-        btn.disabled = false;
-        btn.textContent = '重新获取';
-      } else {
-        btn.textContent = left + ' 秒后重发';
-      }
-    }, 1000);
-  }
-}
-
-async function submitCodeLogin() {
-  if (AUTH.busy) return;
-  const email = String(($('#codeEmail') || {}).value || '').trim();
-  const code = String(($('#codeCode') || {}).value || '').trim();
-  const pending = AUTH.pendingCode;
-
-  if (!pending || pending.email !== email) {
-    authMessage('请先获取该邮箱的验证码', 'error');
-    return;
-  }
-  if (!code) {
-    authMessage('请输入验证码', 'error');
-    return;
-  }
-
-  AUTH.busy = true;
-  const btn = $('#codeSubmit');
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '验证中…';
-  }
-
-  const done = await AUTH.cloud.auth.verifyOtp({
-    email: pending.email,
-    verificationId: pending.verificationId,
-    isExistingUser: pending.isExistingUser,
-    token: code,
-  });
-
-  AUTH.busy = false;
-  if (btn) {
-    btn.disabled = false;
-    btn.textContent = '验证码登录';
-  }
-
-  if (done.error) {
-    authMessage(done.error.message || '验证失败，请检查验证码', 'error');
-    return;
-  }
-
-  AUTH.pendingCode = null;
-  await finishLogin(done.data, email);
-}
-
-/** 注册第一步：给邮箱发验证码 */
-async function sendSignupCode() {
-  if (AUTH.busy) return;
-  const email = String(($('#signupEmail') || {}).value || '').trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    authMessage('请输入正确的邮箱地址', 'error');
-    return;
-  }
-  if (!AUTH.cloud) {
-    authMessage('登录组件未加载，请刷新页面后重试', 'error');
-    return;
-  }
-
-  AUTH.busy = true;
-  const btn = $('#signupSendCode');
-  const original = btn ? btn.textContent : '';
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '发送中…';
-  }
-  authMessage('');
-
-  const sent = await AUTH.cloud.auth.sendOtp({ email });
-  AUTH.busy = false;
-
-  if (sent.error) {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = original;
-    }
-    authMessage(sent.error.message || '验证码发送失败', 'error');
-    return;
-  }
-
-  AUTH.pending = {
-    email,
-    verificationId: sent.data.verificationId,
-    isExistingUser: sent.data.isExistingUser,
-  };
-
-  if (AUTH.pending.isExistingUser) {
-    authMessage('该邮箱已注册，请切换到「密码登录」；验证码登录同样可用', 'error');
-  } else {
-    authMessage('验证码已发送，请查收邮箱', 'ok');
-  }
-  const code = $('#signupCode');
-  if (code) code.focus();
-
-  let left = 60;
-  if (btn) {
-    btn.textContent = left + ' 秒后重发';
-    const timer = setInterval(() => {
-      left -= 1;
-      if (left <= 0) {
-        clearInterval(timer);
-        btn.disabled = false;
-        btn.textContent = '重新获取';
-      } else {
-        btn.textContent = left + ' 秒后重发';
-      }
-    }, 1000);
-  }
-}
-
-/** 注册第二步：校验验证码并设置密码 */
+/** 注册：邮箱 + 密码；首个注册用户自动成为管理员 */
 async function submitSignup() {
   if (AUTH.busy) return;
   const email = String(($('#signupEmail') || {}).value || '').trim();
-  const code = String(($('#signupCode') || {}).value || '').trim();
   const password = String(($('#signupPassword') || {}).value || '');
-  const pending = AUTH.pending;
 
-  if (!pending || pending.email !== email) {
-    authMessage('请先获取该邮箱的验证码', 'error');
-    return;
-  }
-  if (!code) {
-    authMessage('请输入验证码', 'error');
-    return;
-  }
-  if (password.length < 8) {
-    authMessage('密码至少 8 位', 'error');
-    return;
-  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMessage('请输入正确的邮箱地址', 'error');
+  if (password.length < 8) return authMessage('密码至少 8 位', 'error');
 
   AUTH.busy = true;
   const btn = $('#signupSubmit');
@@ -505,13 +364,18 @@ async function submitSignup() {
     btn.textContent = '注册中…';
   }
 
-  const done = await AUTH.cloud.auth.verifyOtp({
-    email: pending.email,
-    verificationId: pending.verificationId,
-    isExistingUser: pending.isExistingUser,
-    token: code,
-    password: pending.isExistingUser ? undefined : password,
-  });
+  let res;
+  try {
+    res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch (e) {
+    res = null;
+  }
 
   AUTH.busy = false;
   if (btn) {
@@ -519,46 +383,58 @@ async function submitSignup() {
     btn.textContent = '注册并登录';
   }
 
-  if (done.error) {
-    authMessage(done.error.message || '注册失败，请检查验证码', 'error');
-    return;
-  }
+  if (!res) return authMessage('网络异常，请稍后重试', 'error');
+  const j = await res.json().catch(() => null);
+  if (!res.ok || !j || !j.ok) return authMessage((j && j.error) || '注册失败，请稍后重试', 'error');
 
-  AUTH.pending = null;
-  await finishLogin(done.data, email);
+  AUTH.email = (j.user && j.user.email) || email;
+  AUTH.admin = Boolean(j.user && j.user.admin);
+  await finishLogin();
 }
 
-/** 登录/注册成功后的统一收尾：保存身份并签发路由凭据 */
-async function finishLogin(session, fallbackEmail) {
-  const mail = (session && session.user && session.user.email) || fallbackEmail || '';
-  if (mail) AUTH.email = mail;
+/** 验证码登录：独立部署未接入邮件服务，统一提示改用密码登录 */
+async function sendLoginCode() {
+  authMessage('当前部署未配置邮件服务，请使用邮箱密码登录或注册', 'error');
+}
 
-  const ok = await refreshCredential(session);
+async function submitCodeLogin() {
+  authMessage('当前部署未配置邮件服务，请使用邮箱密码登录或注册', 'error');
+}
+
+async function finishLogin() {
+  const ok = await issueCredential();
   if (!ok) return;
 
-  const next = AUTH.afterLogin;
   AUTH.afterLogin = null;
+  const wasMandatory = AUTH.mandatory;
+  AUTH.mandatory = false;
   closeAuthModal();
-  toast('登录成功，智能路由已可用');
-  if (typeof next === 'function') next();
+  renderAuthState();
+
+  if (wasMandatory) {
+    toast('登录成功，正在载入…');
+    setTimeout(() => location.reload(), 350);
+    return;
+  }
+  toast('登录成功，正在载入…');
 }
 
 async function signOut() {
-  if (AUTH.cloud) {
-    try {
-      await AUTH.cloud.auth.signOut();
-    } catch (e) {
-      /* 退出失败也清理本地状态 */
-    }
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch (e) {
+    /* 退出失败也清理本地状态 */
   }
   AUTH.uid = '';
   AUTH.sig = '';
   AUTH.email = '';
+  AUTH.admin = false;
   AUTH.pending = null;
+  AUTH.mandatory = false;
   renderAuthState();
   rebuildProxyLinks();
   closeAuthModal();
-  toast('已退出登录');
+  location.reload();
 }
 
 function bindAuthUI() {
@@ -823,6 +699,9 @@ function switchView(view) {
       /* 不支持时忽略 */
     }
   }
+  if (view === 'feedback') loadMyFeedback();
+  if (view === 'admin') initAdminView();
+
   // 进入路由页且未登录时，此时才提示登录；站点其他页面不做任何登录打扰
   if (viewBooted && changed && view === 'guide' && !isSignedIn()) openAuthModal();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1183,6 +1062,11 @@ function scheduleRetry() {
 async function loadState(silent) {
   try {
     const res = await fetch('/api/state', { cache: 'no-store' });
+    if (res.status === 401) {
+      // 未登录时静默等待登录完成，避免误报离线
+      if (!isSignedIn()) return;
+      throw new Error('HTTP 401');
+    }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     S.data = await res.json();
     setOffline(false);
@@ -3204,6 +3088,528 @@ var viewBooted = false;
 (function bootAuth() {
   bindAuthUI();
   renderAuthState();
-  if (initCloudClient()) restoreAuth();
+
+  const requireSignIn = () => {
+    if (isSignedIn()) return;
+    // 全站登录：未登录时强制登录/注册，不允许绕过
+    AUTH.mandatory = true;
+    renderAuthState();
+    openAuthModal();
+  };
+
+  if (initCloudClient()) restoreAuth().then(requireSignIn).catch(requireSignIn);
+  else requireSignIn();
+
   setTimeout(() => { viewBooted = true; }, 0);
+})();
+
+/* ================= 反馈与后台（扩展模块） ================= */
+
+const FB_STATUS = {
+  pending: { text: '待处理', cls: 'pending' },
+  processing: { text: '处理中', cls: 'processing' },
+  done: { text: '已处理', cls: 'done' },
+  rejected: { text: '已驳回', cls: 'rejected' },
+};
+
+const FB_CATEGORY = {
+  bug: '功能异常',
+  mirror: '镜像失效',
+  blocked: '内容误判',
+  feature: '功能建议',
+  other: '其他',
+};
+
+function fbStatusBadge(status) {
+  const s = FB_STATUS[status] || { text: status || '待处理', cls: 'pending' };
+  return `<span class="badge ${s.cls}">${esc(s.text)}</span>`;
+}
+
+function fbMsg(text, kind) {
+  const el = $('#fbMsg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'form-msg' + (kind ? ' is-' + kind : '');
+}
+
+function renderFbItem(item, replies, admin) {
+  const cat = FB_CATEGORY[item.category] || item.category || '其他';
+  const when = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '';
+  const replyHtml = (replies || [])
+    .map(
+      (r) =>
+        `<div class="fb-reply"><b>管理员回复</b> · ${esc(new Date(r.created_at).toLocaleString('zh-CN'))}<br>${esc(r.content)}</div>`,
+    )
+    .join('');
+
+  const adminBlock = admin
+    ? `<div class="fb-replies" style="margin-top:12px;border-left-color:var(--accent)">
+        <textarea class="fb-input" data-reply-input="${item.id}" rows="3" maxlength="800" placeholder="填写回复内容"></textarea>
+        <div class="row-actions" style="margin-top:8px">
+          <select class="fb-input" data-reply-status="${item.id}">
+            <option value="processing">标记处理中</option>
+            <option value="done">标记已处理</option>
+            <option value="rejected">标记驳回</option>
+          </select>
+          <button class="btn small primary" data-reply-submit="${item.id}" type="button">回复并更新状态</button>
+        </div>
+      </div>`
+    : '';
+
+  return `<div class="fb-item">
+    <div class="fb-head">
+      ${fbStatusBadge(item.status)}
+      <span class="badge">${esc(cat)}</span>
+      ${admin ? `<span class="badge mono">${esc(item.owner_id || '')}</span>` : ''}
+      <span class="fb-time">${esc(when)}</span>
+    </div>
+    <div class="fb-body">${esc(item.content)}</div>
+    ${item.contact ? `<div class="fb-time" style="margin-top:6px">联系方式：${esc(item.contact)}</div>` : ''}
+    ${replyHtml ? `<div class="fb-replies">${replyHtml}</div>` : ''}
+    ${adminBlock}
+  </div>`;
+}
+
+/* ---------- 反馈页 ---------- */
+
+async function submitFeedback(e) {
+  if (e) e.preventDefault();
+  if (!AUTH.cloud || !isSignedIn()) {
+    fbMsg('请先登录后再提交反馈', 'error');
+    openAuthModal();
+    return;
+  }
+
+  const content = String(($('#fbContent') || {}).value || '').trim();
+  const contact = String(($('#fbContact') || {}).value || '').trim();
+  const category = ($('#fbCategory') || {}).value || 'other';
+
+  if (content.length < 5) return fbMsg('请至少填写 5 个字，便于我们定位问题', 'error');
+  if (content.length > 1000) return fbMsg('反馈内容最多 1000 字', 'error');
+
+  const btn = $('#fbSubmit');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '提交中…';
+  }
+  fbMsg('');
+
+  const { error } = await DB.from('feedbacks').insert({
+    content,
+    category,
+    contact: contact || null,
+  });
+
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '提交反馈';
+  }
+
+  if (error) {
+    fbMsg('提交失败：' + (error.message || '请稍后重试'), 'error');
+    return;
+  }
+
+  if ($('#fbContent')) $('#fbContent').value = '';
+  if ($('#fbContact')) $('#fbContact').value = '';
+  fbMsg('提交成功，已记录你的反馈；处理进展与回复会显示在下方列表', 'ok');
+  loadMyFeedback();
+}
+
+async function loadMyFeedback() {
+  const box = $('#fbList');
+  if (!box) return;
+
+  if (!AUTH.cloud || !isSignedIn()) {
+    box.innerHTML = '<div class="empty">登录后可查看自己提交的反馈</div>';
+    return;
+  }
+
+  box.innerHTML = '<div class="empty">加载中…</div>';
+
+  const { data, error } = await AUTH.cloud.database
+    .from('feedbacks')
+    .select('id,content,category,contact,status,created_at')
+    .order('created_at', { ascending: false })
+    .limit(20);
+
+  if (error) {
+    box.innerHTML = '<div class="empty">加载失败：' + esc(error.message || '请稍后重试') + '</div>';
+    return;
+  }
+  if (!data || !data.length) {
+    box.innerHTML = '<div class="empty">还没有提交过反馈</div>';
+    return;
+  }
+
+  const ids = data.map((d) => d.id);
+  const rep = await AUTH.cloud.database
+    .from('feedback_replies')
+    .select('feedback_id,content,status,created_at')
+    .in('feedback_id', ids)
+    .order('created_at', { ascending: true });
+  const replies = (rep && rep.data) || [];
+
+  box.innerHTML = data.map((it) => renderFbItem(it, replies.filter((r) => r.feedback_id === it.id), false)).join('');
+}
+
+/* ---------- 管理后台 ---------- */
+
+const ADMIN = { tab: 'feedback', isAdmin: false, ready: false };
+
+async function adminSession() {
+  try {
+    const res = await fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' });
+    return (await res.json()) || { signedIn: false };
+  } catch {
+    return { signedIn: false };
+  }
+}
+
+async function initAdminView() {
+  const gate = $('#adminGate');
+  const body = $('#adminBody');
+  if (!gate || !body) return;
+
+  const sess = await adminSession();
+
+  if (!sess.signedIn || !sess.admin) {
+    ADMIN.isAdmin = false;
+    gate.hidden = false;
+    body.hidden = true;
+    const txt = $('#adminGateText');
+    if (txt) {
+      txt.textContent = !sess.signedIn
+        ? '请先登录管理员账号（登录方式与站内一致）。'
+        : sess.banned
+          ? '当前账号已被限制访问，无法进入后台。'
+          : '当前账号不是管理员，无法访问后台。';
+    }
+    const btn = $('#adminLoginBtn');
+    if (btn) btn.textContent = sess.signedIn ? '切换账号' : '登录';
+    return;
+  }
+
+  ADMIN.isAdmin = true;
+  gate.hidden = true;
+  body.hidden = false;
+  renderAdminPane();
+}
+
+function switchAdminTab(tab) {
+  ADMIN.tab = ['feedback', 'users', 'sources'].includes(tab) ? tab : 'feedback';
+  $$('[data-admin-tab]').forEach((b) => b.classList.toggle('active', b.dataset.adminTab === ADMIN.tab));
+  renderAdminPane();
+}
+
+function renderAdminPane() {
+  const pane = $('#adminPane');
+  if (!pane) return;
+  if (ADMIN.tab === 'feedback') return loadAdminFeedback();
+  if (ADMIN.tab === 'users') return loadAdminUsers();
+  return loadAdminSources();
+}
+
+async function loadAdminFeedback() {
+  const pane = $('#adminPane');
+  pane.innerHTML = '<div class="empty">加载中…</div>';
+
+  const fb = await AUTH.cloud.database
+    .from('feedbacks')
+    .select('id,owner_id,content,category,contact,status,created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (fb.error) {
+    pane.innerHTML = '<div class="empty">加载失败：' + esc(fb.error.message || '') + '</div>';
+    return;
+  }
+  const list = fb.data || [];
+  if (!list.length) {
+    pane.innerHTML = '<div class="empty">暂无反馈</div>';
+    return;
+  }
+
+  const ids = list.map((d) => d.id);
+  const rep = await AUTH.cloud.database
+    .from('feedback_replies')
+    .select('feedback_id,content,status,created_at')
+    .in('feedback_id', ids)
+    .order('created_at', { ascending: true });
+  const replies = (rep && rep.data) || [];
+
+  pane.innerHTML =
+    '<div class="list-box">' +
+    list.map((it) => renderFbItem(it, replies.filter((r) => r.feedback_id === it.id), true)).join('') +
+    '</div>';
+}
+
+async function adminReply(id) {
+  const ta = document.querySelector('[data-reply-input="' + id + '"]');
+  const sel = document.querySelector('[data-reply-status="' + id + '"]');
+  const content = ta ? String(ta.value || '').trim() : '';
+  const status = sel ? sel.value : 'done';
+
+  if (content.length < 2) {
+    toast('回复内容太短');
+    return;
+  }
+
+  const ins = await DB.from('feedback_replies').insert({
+    feedback_id: Number(id),
+    content,
+    status,
+  });
+  if (ins.error) {
+    toast('回复失败：' + (ins.error.message || ''));
+    return;
+  }
+
+  const upd = await AUTH.cloud.database
+    .from('feedbacks')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('id', Number(id));
+  if (upd.error) {
+    toast('状态更新失败：' + (upd.error.message || ''));
+    return;
+  }
+
+  toast('已回复并更新状态');
+  loadAdminFeedback();
+}
+
+async function loadAdminUsers() {
+  const pane = $('#adminPane');
+  pane.innerHTML = '<div class="empty">加载中…</div>';
+
+  const [st, fb] = await Promise.all([
+    DB.from('user_status').select('uid,banned,reason,updated_at'),
+    DB.from('feedbacks').select('owner_id'),
+  ]);
+
+  if (st.error) {
+    pane.innerHTML = '<div class="empty">加载失败：' + esc(st.error.message || '') + '</div>';
+    return;
+  }
+
+  const map = new Map();
+  ((fb && fb.data) || []).forEach((r) => {
+    if (r.owner_id) map.set(r.owner_id, { uid: r.owner_id, banned: false, reason: '' });
+  });
+  (st.data || []).forEach((r) => {
+    map.set(r.uid, { uid: r.uid, banned: r.banned === true, reason: r.reason || '', updated_at: r.updated_at });
+  });
+
+  const users = [...map.values()];
+  ADMIN.users = users;
+
+  if (!users.length) {
+    pane.innerHTML = '<div class="empty">暂无用户记录（用户登录并提交反馈后会出现在这里）</div>';
+    return;
+  }
+
+  pane.innerHTML = `<table class="tbl">
+    <thead><tr><th>用户标识</th><th>状态</th><th>说明</th><th>操作</th></tr></thead>
+    <tbody>${users
+      .map(
+        (u) => `<tr>
+      <td class="mono">${esc(u.uid)}</td>
+      <td>${u.banned ? '<span class="badge banned">已封禁</span>' : '<span class="badge done">正常</span>'}</td>
+      <td>${esc(u.reason || '—')}</td>
+      <td><div class="row-actions">
+        ${
+          u.banned
+            ? `<button class="btn small" data-unban="${esc(u.uid)}" type="button">解封</button>`
+            : `<button class="btn small danger" data-ban="${esc(u.uid)}" type="button">封禁</button>`
+        }
+      </div></td>
+    </tr>`,
+      )
+      .join('')}</tbody>
+  </table>`;
+}
+
+async function setUserBan(uid, banned) {
+  let reason = '';
+  if (banned) {
+    reason = window.prompt('封禁原因（会展示给该用户）：', '违反站点使用规范') || '';
+    if (!reason) return;
+  }
+
+  const { error } = await DB.from('user_status').upsert(
+    [{ uid, banned, reason: banned ? reason : null, updated_at: new Date().toISOString(), updated_by: AUTH.uid }],
+    { onConflict: 'uid' },
+  );
+
+  if (error) {
+    toast('操作失败：' + (error.message || ''));
+    return;
+  }
+  toast(banned ? '已封禁，该用户下次请求会被拦截' : '已解封');
+  loadAdminUsers();
+}
+
+async function loadAdminSources() {
+  const pane = $('#adminPane');
+  pane.innerHTML = '<div class="empty">加载中…</div>';
+
+  const { data, error } = await AUTH.cloud.database
+    .from('data_sources')
+    .select('id,label,url,kind,enabled,sort')
+    .order('sort', { ascending: true });
+
+  if (error) {
+    pane.innerHTML = '<div class="empty">加载失败：' + esc(error.message || '') + '</div>';
+    return;
+  }
+
+  const rows = data || [];
+  ADMIN.sources = rows;
+
+  pane.innerHTML = `
+    <div class="panel" style="margin-top:0">
+      <div class="panel-head"><h3>新增数据源</h3></div>
+      <form class="stack-form" id="srcForm">
+        <div class="two-col">
+          <label class="field"><span class="field-label">标识（英文/数字/短横线）</span>
+            <input id="srcId" maxlength="40" placeholder="例如 ghproxy-page" required></label>
+          <label class="field"><span class="field-label">名称</span>
+            <input id="srcLabel" maxlength="60" placeholder="例如 某镜像发布页" required></label>
+        </div>
+        <label class="field"><span class="field-label">地址（留空表示按仓库搜索）</span>
+          <input id="srcUrl" maxlength="300" placeholder="https://example.com/mirrors"></label>
+        <label class="field"><span class="field-label">类型</span>
+          <select id="srcKind">
+            <option value="page">页面抓取</option>
+            <option value="search">仓库搜索</option>
+          </select></label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">保存</button>
+          <span class="form-msg" id="srcMsg"></span>
+        </div>
+      </form>
+    </div>
+    <table class="tbl">
+      <thead><tr><th>标识</th><th>名称</th><th>类型</th><th>状态</th><th>排序</th><th>操作</th></tr></thead>
+      <tbody>${
+        rows.length
+          ? rows
+              .map(
+                (r) => `<tr>
+        <td class="mono">${esc(r.id)}</td>
+        <td>${esc(r.label || '')}</td>
+        <td>${r.kind === 'search' ? '仓库搜索' : '页面抓取'}</td>
+        <td>${r.enabled ? '<span class="badge done">启用</span>' : '<span class="badge">停用</span>'}</td>
+        <td>${Number(r.sort) || 100}</td>
+        <td><div class="row-actions">
+          <button class="btn small" data-src-toggle="${esc(r.id)}" data-next="${r.enabled ? '0' : '1'}" type="button">${r.enabled ? '停用' : '启用'}</button>
+          <button class="btn small danger" data-src-del="${esc(r.id)}" type="button">删除</button>
+        </div></td>
+      </tr>`,
+              )
+              .join('')
+          : '<tr><td colspan="6" class="empty">还没有配置任何数据源，站点当前使用内置清单</td></tr>'
+      }</tbody>
+    </table>
+    <p class="page-sub" style="margin-top:10px">启用的数据源按排序值从小到大依次抓取；全部停用时站点回退到内置清单。配置约 30 秒内生效。</p>
+  `;
+}
+
+async function saveSource(e) {
+  if (e) e.preventDefault();
+  const id = String(($('#srcId') || {}).value || '').trim();
+  const label = String(($('#srcLabel') || {}).value || '').trim();
+  const url = String(($('#srcUrl') || {}).value || '').trim();
+  const kind = ($('#srcKind') || {}).value || 'page';
+
+  const msg = $('#srcMsg');
+  const fail = (t) => {
+    if (msg) {
+      msg.textContent = t;
+      msg.className = 'form-msg is-error';
+    }
+  };
+
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/i.test(id)) return fail('标识需为 2–40 位英文、数字或短横线');
+  if (label.length < 1) return fail('请填写名称');
+  if (kind === 'page' && !/^https?:\/\//i.test(url)) return fail('页面抓取类型必须填写 http(s) 地址');
+
+  const { error } = await DB.from('data_sources').upsert(
+    [{ id, label, url: url || null, kind, enabled: true, sort: 100, updated_at: new Date().toISOString(), updated_by: AUTH.uid }],
+    { onConflict: 'id' },
+  );
+
+  if (error) return fail('保存失败：' + (error.message || ''));
+  if (msg) {
+    msg.textContent = '已保存';
+    msg.className = 'form-msg is-ok';
+  }
+  loadAdminSources();
+}
+
+async function toggleSource(id, enabled) {
+  const { error } = await AUTH.cloud.database
+    .from('data_sources')
+    .update({ enabled, updated_at: new Date().toISOString(), updated_by: AUTH.uid })
+    .eq('id', id);
+  if (error) {
+    toast('操作失败：' + (error.message || ''));
+    return;
+  }
+  toast(enabled ? '已启用' : '已停用');
+  loadAdminSources();
+}
+
+async function deleteSource(id) {
+  if (!window.confirm('删除数据源「' + id + '」？该操作不可撤销。')) return;
+  const { error } = await DB.from('data_sources').delete().eq('id', id);
+  if (error) {
+    toast('删除失败：' + (error.message || ''));
+    return;
+  }
+  toast('已删除');
+  loadAdminSources();
+}
+
+/* ---------- 事件绑定 ---------- */
+
+(function bindExtras() {
+  const form = $('#fbForm');
+  if (form) form.addEventListener('submit', submitFeedback);
+
+  const reload = $('#fbReload');
+  if (reload) reload.addEventListener('click', loadMyFeedback);
+
+  const loginBtn = $('#adminLoginBtn');
+  if (loginBtn) loginBtn.addEventListener('click', () => openAuthModal());
+
+  $$('[data-admin-tab]').forEach((b) => {
+    b.addEventListener('click', () => switchAdminTab(b.dataset.adminTab));
+  });
+
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+
+    const replyBtn = t.closest('[data-reply-submit]');
+    if (replyBtn) return adminReply(replyBtn.dataset.replySubmit);
+
+    const banBtn = t.closest('[data-ban]');
+    if (banBtn) return setUserBan(banBtn.dataset.ban, true);
+
+    const unbanBtn = t.closest('[data-unban]');
+    if (unbanBtn) return setUserBan(unbanBtn.dataset.unban, false);
+
+    const toggle = t.closest('[data-src-toggle]');
+    if (toggle) return toggleSource(toggle.dataset.srcToggle, toggle.dataset.next === '1');
+
+    const del = t.closest('[data-src-del]');
+    if (del) return deleteSource(del.dataset.srcDel);
+
+    const srcForm = t.closest('#srcForm');
+    if (srcForm && t.type === 'submit') {
+      e.preventDefault();
+      saveSource();
+    }
+  });
 })();

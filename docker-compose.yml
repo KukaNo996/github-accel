@@ -1,0 +1,22 @@
+services:
+  accel:
+    build: .
+    container_name: accel
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      DATA_DIR: /app/data
+      # 用逗号分隔的邮箱指定管理员；留空时首个注册用户自动成为管理员
+      ADMIN_EMAILS: "${ADMIN_EMAILS:-}"
+      # 路由签名密钥：留空则首次启动自动生成并保存在数据目录
+      PROXY_SIGN_SECRET: "${PROXY_SIGN_SECRET:-}"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

@@ -1,0 +1,26 @@
+{
+  "exportedAt": "2026-12-05T02:01:37.717Z",
+  "source": "cloud-admin-api",
+  "tables": {
+    "feedbacks": {
+      "ok": true,
+      "rows": 1
+    },
+    "admins": {
+      "ok": true,
+      "rows": 1
+    },
+    "feedback_replies": {
+      "ok": true,
+      "rows": 0
+    },
+    "user_status": {
+      "ok": true,
+      "rows": 0
+    },
+    "data_sources": {
+      "ok": true,
+      "rows": 0
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "exportedAt": "2026-12-05T01:58:33.246Z",
+  "endpoint": "https://accelerate-navigation.app.workbuddy.host",
+  "tables": {
+    "feedbacks": {
+      "ok": false,
+      "error": "{\"error\":\"access_denied\",\"error_description\":\"应用已下架，暂时不可访问\"}"
+    },
+    "feedback_replies": {
+      "ok": false,
+      "error": "{\"error\":\"access_denied\",\"error_description\":\"应用已下架，暂时不可访问\"}"
+    },
+    "admins": {
+      "ok": false,
+      "error": "{\"error\":\"access_denied\",\"error_description\":\"应用已下架，暂时不可访问\"}"
+    },
+    "user_status": {
+      "ok": false,
+      "error": "{\"error\":\"access_denied\",\"error_description\":\"应用已下架，暂时不可访问\"}"
+    },
+    "data_sources": {
+      "ok": false,
+      "error": "{\"error\":\"access_denied\",\"error_description\":\"应用已下架，暂时不可访问\"}"
+    },
+    "proxy_tickets": {
+      "ok": false,
+      "error": "{\"error\":\"access_denied\",\"error_description\":\"应用已下架，暂时不可访问\"}"
+    }
+  }
+}

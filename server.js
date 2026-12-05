@@ -17,6 +17,10 @@ const repo = require('./lib/repo');
 const webproxy = require('./lib/webproxy');
 const proxyRouter = require('./lib/proxy-router');
 const userauth = require('./lib/userauth');
+const appdb = require('./lib/appdb');
+const saApi = require('./lib/standalone/api');
+const saAuth = require('./lib/standalone/auth');
+const saDb = require('./lib/standalone/db');
 const trending = require('./lib/trending');
 const statusLib = require('./lib/status');
 const reports = require('./lib/reports');
@@ -113,8 +117,63 @@ function escapeHtml(s) {
   }[c]));
 }
 
-/** 状态页（拦截 / 抓取失败）统一做成居中卡片，与站点视觉一致 */
-function renderStatusPage({ status, title, message, category, hint }) {
+const SESSION_COOKIE = 'ga_uid';
+const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+
+function parseCookies(header) {
+  const out = {};
+  String(header || '')
+    .split(';')
+    .forEach((part) => {
+      const i = part.indexOf('=');
+      if (i < 0) return;
+      const k = part.slice(0, i).trim();
+      if (k) out[k] = decodeURIComponent(part.slice(i + 1).trim());
+    });
+  return out;
+}
+
+/** 本地票据校验：票据哈希存在且未过期 */
+function localTicket(ticket) {
+  const raw = String(ticket || '').trim();
+  if (!/^[a-f0-9]{32,128}$/i.test(raw)) return { ok: false, reason: 'ticket-invalid', detail: '票据格式不符' };
+  const hash = crypto.createHash('sha256').update(raw).digest('hex');
+  const rows = saDb.selectRows('proxy_tickets', {
+    filters: [{ column: 'ticket_hash', op: 'eq', value: hash }],
+    limit: 1,
+  });
+  const row = rows[0];
+  if (!row) return { ok: false, reason: 'ticket-invalid', detail: '票据不存在或已失效' };
+  if (new Date(row.exp).getTime() < Date.now()) return { ok: false, reason: 'ticket-invalid', detail: '票据已过期' };
+  return { ok: true, uid: row.owner_id };
+}
+
+function sessionFromRequest(req) {
+  // 独立部署版：会话来自本地库（Cookie ga_session），不再依赖平台签名 Cookie
+  const token = saApi.cookieToken(req);
+  if (!token) return null;
+  const user = saAuth.userBySession(token);
+  if (!user) return null;
+  return { uid: user.id, email: user.email };
+}
+
+function sessionCookieHeaders(uid) {
+  const exp = String(Date.now() + SESSION_TTL_MS);
+  const sig = userauth.signSession(uid, exp);
+  const base = `Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}; SameSite=Lax; HttpOnly`;
+  return [
+    `${SESSION_COOKIE}=${encodeURIComponent(uid)}; ${base}`,
+    `ga_exp=${exp}; ${base}`,
+    `ga_sig=${sig}; ${base}`,
+  ];
+}
+
+function clearSessionCookieHeaders() {
+  const base = 'Path=/; Max-Age=0; SameSite=Lax; HttpOnly';
+  return [`${SESSION_COOKIE}=; ${base}`, `ga_exp=; ${base}`, `ga_sig=; ${base}`];
+}
+
+/** 状态页（拦截 / 抓取失败）统一做成居中卡片，与站点视觉一致 */function renderStatusPage({ status, title, message, category, hint }) {
   const accent = status === 403 ? '#f0883e' : '#f85149';
   const icon =
     status === 403
@@ -188,6 +247,84 @@ function readBody(req, limit = 4096) {  return new Promise((resolve) => {
 async function handleApi(req, res, url) {
   const route = url.pathname;
 
+  // 会话：登录后建立服务端可识别的 Cookie，用于封禁拦截与后台权限判断
+  if (route === '/api/session') {
+    if (req.method === 'POST') {
+      let body = {};
+      try {
+        const raw = await readBody(req, 4096);
+        if (raw) body = JSON.parse(raw);
+      } catch {
+        body = {};
+      }
+      const ticket = String((body && body.ticket) || '').trim();
+      if (!ticket) {
+        return sendJson(res, 400, { ok: false, code: 'TICKET_REQUIRED', error: '缺少登录票据' }, 'no-store');
+      }
+      const who = localTicket(ticket);
+      if (!who.ok) {
+        return sendJson(res, 401, { ok: false, code: 'TICKET_INVALID', error: '登录票据无效或已过期，请重新登录' }, 'no-store');
+      }
+      const st = await appdb.userStatus(who.uid);
+      const admins = await appdb.adminUids();
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Set-Cookie': sessionCookieHeaders(who.uid),
+      });
+      return res.end(JSON.stringify({ ok: true, uid: who.uid, banned: st.banned === true, admin: admins.set.has(who.uid) }));
+    }
+
+    if (req.method === 'DELETE') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Set-Cookie': clearSessionCookieHeaders(),
+      });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+
+    const s = sessionFromRequest(req);
+    if (!s) return sendJson(res, 200, { ok: true, signedIn: false }, 'no-store');
+    const st = await appdb.userStatus(s.uid);
+    const admins = await appdb.adminUids();
+    return sendJson(
+      res,
+      200,
+      { ok: true, signedIn: true, uid: s.uid, banned: st.banned === true, admin: admins.set.has(s.uid) },
+      'no-store',
+    );
+  }
+
+  // 全站登录门禁：除会话与凭据签发接口外，其余接口都必须有有效登录会话
+  // （/api/proxy/grant 自身校验一次性票据，是建立会话的前置步骤，不能反过来被门禁拦住）
+  const gated = sessionFromRequest(req);
+  const gateExempt = route === '/api/session' || route === '/api/proxy/grant' || route === '/api/health';
+  if (!gated && !gateExempt) {
+    return sendJson(res, 401, { ok: false, code: 'LOGIN_REQUIRED', error: '请先登录或注册后再访问' }, 'no-store');
+  }
+
+  // 当前生效的数据源配置（公开只读，后台可改，改后 30 秒内生效）
+  if (route === '/api/sources' && req.method === 'GET') {
+    const list = await appdb.activeSources();
+    return sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        items: list.map((s) => ({
+          id: s.id,
+          label: s.label,
+          url: s.url || '',
+          kind: s.kind || 'page',
+          search: Boolean(s.search),
+          fromConfig: Boolean(s.fromConfig),
+        })),
+      },
+      'no-store',
+    );
+  }
+
   // 统一代理路由：/proxy?u=<目标>，同时支持路径式 /proxy/<目标>
   if (route === '/proxy' || route.startsWith('/proxy/')) {
     return proxyRouter.handle(req, res, url);
@@ -213,7 +350,7 @@ async function handleApi(req, res, url) {
     const ticket = String((body && body.ticket) || url.searchParams.get('ticket') || '').trim();
     const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ''));
 
-    const who = ticket ? await userauth.resolveTicket(ticket) : await userauth.resolveUser(m ? m[1] : '');
+    const who = ticket ? localTicket(ticket) : { ok: false, reason: 'missing-token' };
 
     if (!who.ok) {
       const reasons = {
@@ -710,7 +847,47 @@ async function handleApi(req, res, url) {
   return sendJson(res, 404, { ok: false, error: 'not found' });
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
+  // 封禁拦截：已登录且被封禁的用户，页面与接口统一拒绝
+  try {
+    const rawUrl0 = String(req.url || '');
+    const isSessionApi = rawUrl0.startsWith('/api/session');
+    if (!isSessionApi) {
+      const sess = sessionFromRequest(req);
+      if (sess) {
+        const st = saAuth.bannedInfo(sess.uid);
+        if (st.ok && st.banned) {
+          if (rawUrl0.startsWith('/api/')) {
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            return res.end(JSON.stringify({ ok: false, code: 'USER_BANNED', error: '账号已被限制访问' }));
+          }
+          res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(
+            renderStatusPage({
+              status: 403,
+              title: '无访问权限',
+              message: st.reason ? `账号已被限制访问：${st.reason}` : '你的账号已被管理员限制访问本站。',
+              hint: '如认为处理有误，可联系管理员或在反馈渠道提交申诉。',
+            }),
+          );
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[gate] 封禁检查失败，放行:', e && e.message);
+  }
+
+  // 独立部署接口：账号体系与通用数据接口
+  try {
+    const apiUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (apiUrl.pathname.startsWith('/api/auth/') || apiUrl.pathname.startsWith('/api/db/')) {
+      const handled = await saApi.handle(req, res, apiUrl);
+      if (handled !== false) return;
+    }
+  } catch (e) {
+    console.warn('[api] 独立接口异常:', e && e.message);
+  }
+
   // 兼容「代理式」调用：部分软件会把目标写在请求行里（absolute-form），
   // 只把 /proxy?sharecode= 作为基地址。这里把目标转成统一的 u 参数再处理，
   // 否则这类客户端会因为拿不到目标而失败。
