@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "note": "内容审核规则。categories 下为关键词：英文按词边界匹配、中文按包含匹配；blocklist/allowlist 用 owner/repo 全名精确匹配。political 类目由运营方按当地法规自行补充（也可用环境变量 MODERATION_EXTRA_TERMS 以逗号分隔注入，将归入该类目）。修改后最多 60 秒生效。",
+  "categories": {
+    "adult": [
+      "porn",
+      "nsfw",
+      "hentai",
+      "onlyfans",
+      "xxx",
+      "sex",
+      "色情",
+      "成人内容",
+      "裸照"
+    ],
+    "gambling": [
+      "casino",
+      "gambling",
+      "betting",
+      "lottery",
+      "赌博",
+      "博彩",
+      "押注"
+    ],
+    "drugs": [
+      "cocaine",
+      "heroin",
+      "methamphetamine",
+      "fentanyl",
+      "毒品",
+      "冰毒",
+      "大麻交易"
+    ],
+    "violence": [
+      "terrorist",
+      "terrorism",
+      "massacre",
+      "gore",
+      "暴恐",
+      "恐怖袭击",
+      "血腥"
+    ],
+    "illegal": [
+      "keygen",
+      "cracked",
+      "warez",
+      "piracy",
+      "盗版",
+      "破解补丁",
+      "违禁品"
+    ],
+    "privacy": [
+      "doxxing",
+      "doxx",
+      "stalkerware",
+      "人肉搜索",
+      "隐私泄露"
+    ],
+    "political": []
+  },
+  "blocklist": [],
+  "allowlist": []
+}

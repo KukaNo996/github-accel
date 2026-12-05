@@ -1,0 +1,19 @@
+{
+  "name": "github-accel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GitHub 加速镜像导航与可用性监测",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test test/*.test.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js backups/latest.json --apply",
+    "rebuild": "node scripts/restore.js backups/latest.json --apply && node server.js",
+    "backup:archive": "node scripts/backup.js --archive"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
