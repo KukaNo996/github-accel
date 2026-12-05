@@ -47,7 +47,7 @@ cd github-accel
 ```bash
 ./deploy.sh             # 自动选择：Docker 可用则容器化，否则 Node 后台启动
 ./deploy.sh --docker    # 强制 Docker
-./deploy.sh --node      # 强制 Node（后台运行，日志 logs/app.log）
+./deploy.sh --node      # 强制 Node（后台运行，日志 logs/app-<端口>.log）
 ```
 
 脚本行为：
@@ -203,6 +203,8 @@ npm test
 | 重复执行 | 通过：检测到已在运行，直接返回 0，不重复启动 |
 | `--docker`（本机无 Docker） | 正确返回 1 并提示改用 `--node` |
 | `--help` / 未知参数 | 正常输出 / 返回 1 |
+| 启动失败（端口被占用） | 正确返回 1、提示日志位置，并清理 pid 文件 |
+| 同目录多端口并存 | pid 与日志按端口区分（`logs/app-<端口>.pid` 与 `.log`），互不覆盖 |
 | 数据持久化 | 重启后用户、反馈、镜像数据完整保留 |
 
 ## 部署到服务器

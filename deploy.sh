@@ -30,7 +30,6 @@ wait_health() {
   for _ in $(seq 1 "$tries"); do
     if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
       echo " 就绪"
-      echo "==> 访问地址: http://127.0.0.1:${PORT}/"
       return 0
     fi
     printf '.'
@@ -42,6 +41,18 @@ wait_health() {
 
 have_docker() { command -v docker >/dev/null 2>&1; }
 
+# 按端口反查监听进程的真实 PID。
+# Windows/Git Bash 下 nohup 的 $! 只是包装进程，会先退出，因此启动后需按端口校正。
+resolve_pid() {
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -ti "tcp:${PORT}" -sTCP:LISTEN 2>/dev/null | head -1
+  elif command -v ss >/dev/null 2>&1; then
+    ss -lptnH "sport = :${PORT}" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -ano 2>/dev/null | grep -E "[:.]${PORT}[[:space:]]+.*LISTENING" | awk '{print $NF}' | head -1
+  fi
+}
+
 if [ "$MODE" = "auto" ]; then
   if have_docker && docker compose version >/dev/null 2>&1; then MODE="docker"; else MODE="node"; fi
 fi
@@ -52,7 +63,11 @@ if [ "$MODE" = "docker" ]; then
   docker compose version >/dev/null 2>&1 || { echo "未检测到 docker compose 插件，请改用 ./deploy.sh --node"; exit 1; }
   echo "==> 模式: Docker"
   docker compose up -d --build
-  if wait_health 60; then docker compose ps; exit 0; fi
+  if wait_health 60; then
+    docker compose ps
+    echo "==> 访问地址: http://127.0.0.1:${PORT}/"
+    exit 0
+  fi
   echo "!! 启动超时，查看日志: docker compose logs -f"
   exit 1
 fi
@@ -74,11 +89,23 @@ if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
   exit 0
 fi
 
-echo "==> 后台启动"
-nohup node --experimental-sqlite server.js > logs/app.log 2>&1 &
-echo "$!" > logs/app.pid
-echo "    PID $(cat logs/app.pid)，日志 logs/app.log"
+# 按端口区分 pid 与日志：同目录跑多个端口（如灰度、临时验证）时不互相覆盖
+PID_FILE="logs/app-${PORT}.pid"
+LOG_FILE="logs/app-${PORT}.log"
 
-if wait_health 45; then exit 0; fi
-echo "!! 启动超时，查看日志: tail -n 50 logs/app.log"
+echo "==> 后台启动"
+nohup node --experimental-sqlite server.js > "$LOG_FILE" 2>&1 &
+echo "$!" > "$PID_FILE"
+
+if wait_health 45; then
+  REAL_PID="$(resolve_pid)"
+  if [ -n "$REAL_PID" ]; then echo "$REAL_PID" > "$PID_FILE"; fi
+  echo "    PID $(cat "$PID_FILE")，日志 $LOG_FILE"
+  echo "==> 访问地址: http://127.0.0.1:${PORT}/"
+  exit 0
+fi
+echo "!! 启动超时，查看日志: tail -n 50 $LOG_FILE"
+# 启动失败时回收自身拉起的进程，避免残留占用端口
+kill "$(cat "$PID_FILE")" 2>/dev/null || true
+rm -f "$PID_FILE"
 exit 1
