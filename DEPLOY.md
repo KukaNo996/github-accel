@@ -69,15 +69,28 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 | `DATA_DIR` | 系统临时目录 | 运行期数据目录 |
 | `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=`；同时用作备份推送的 Bearer 凭据 |
 | `BACKUP_DIR` | `./backups/daily` | 每日备份落盘目录，**应指向持久卷** |
-| `BACKUP_KEEP` | 14 | 保留份数，超出按时间删除最旧的 |
-| `BACKUP_INTERVAL_MS` | 86400000 | 备份间隔，默认 24 小时 |
+| `BACKUP_KEEP` | 48 | 本地保留份数（每小时一份约 2 天），超出按时间删除最旧的 |
+| `BACKUP_INTERVAL_MS` | 3600000 | 备份与同步间隔，默认 1 小时 |
 | `BACKUP_CHECK_MS` | 600000 | 检查间隔；进程内定时器不可靠，健康检查也会触发补跑 |
 | `BACKUP_WEBHOOK` | 空 | 配置后把每次备份推到该地址（首份发全量，之后只发变化） |
+| `BACKUP_GIT_REMOTE` | Gitee github-go 仓库 | 备份同步的 Git 远端，默认 `https://gitee.com/KukaNo996/github-go.git` |
+| `BACKUP_GIT_TOKEN` | 空 | Gitee 私人令牌；**不配则无法推送** |
+| `BACKUP_GIT_BRANCH` | master | 同步分支（Gitee 默认 master） |
+| `BACKUP_GIT_DIR` | `~/.github-accel-backup-git` | 同步用的本地工作副本 |
 | `PROXY_TOKEN` 等 | 空 | 统一代理鉴权与限流，见 `docs/PROXY-ROUTER.md` |
 
-### 每日备份
+### 每小时同步到 Gitee
 
-进程内自带调度：启动后补跑一次，之后每 10 分钟检查是否满 24 小时；托管沙箱零访问会回收进程，
+备份除了本地留存，还会同步到 Git 远端，用于整机重装后取回数据。
+远端仓库只保留 `latest.json`（恢复入口）与 `index.json`（备份索引），
+每小时覆盖式提交一次，仓库体积恒等于当前数据大小，不会按小时膨胀。
+
+防覆盖：推送前比对远端 `latest.json` 的时间戳，**远端不早于本次数据就跳过**，
+旧数据永远盖不掉新数据；历史版本留在本地 `BACKUP_DIR`。
+
+### 备份调度
+
+进程内自带调度：启动后补跑一次，之后每 10 分钟检查是否满 1 小时；托管沙箱零访问会回收进程，
 所以 `GET /api/health` 也会作为唤醒信号触发补跑，备份状态直接从该接口的 `backup` 字段读取。
 
 已有 cron / 任务计划时也可以外部驱动（二者等价，`--if-due` 天然防重复）：

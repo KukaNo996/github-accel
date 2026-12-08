@@ -1,0 +1,521 @@
+{
+  "version": 1,
+  "batchAt": "2026-12-08T08:21:48.128Z",
+  "sourceList": "data/nodes-1208.json",
+  "criteria": {
+    "fast": ">=1MB/s",
+    "ok": ">=280KB/s 且首字节<=4s",
+    "slow": "低于阈值（服务端不收录）",
+    "down": "不可访问"
+  },
+  "summary": {
+    "total": 83,
+    "usable": 30,
+    "slow": 12,
+    "down": 41,
+    "approvedThisBatch": 5
+  },
+  "passed": [
+    {
+      "host": "cdn.gh-proxy.com",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 2627,
+      "speedBps": 338170
+    },
+    {
+      "host": "cdn.akaere.online",
+      "kind": "both",
+      "status": "ok",
+      "latencyMs": 914,
+      "speedBps": 387372
+    },
+    {
+      "host": "jiashu.1win.eu.org",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 1311,
+      "speedBps": 467753
+    },
+    {
+      "host": "tvv.tw",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 1180,
+      "speedBps": 394193
+    },
+    {
+      "host": "gitproxy.127731.xyz",
+      "kind": "both",
+      "status": "ok",
+      "latencyMs": 1778,
+      "speedBps": 375272
+    },
+    {
+      "host": "gh.inkchills.cn",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 763,
+      "speedBps": 366340
+    },
+    {
+      "host": "gh.catmak.name",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 1016,
+      "speedBps": 297250
+    },
+    {
+      "host": "down.mxw.xx.kg",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 676,
+      "speedBps": 414599
+    },
+    {
+      "host": "gh.acmsz.top",
+      "kind": "download",
+      "status": "fast",
+      "latencyMs": 1959,
+      "speedBps": 1583743
+    },
+    {
+      "host": "gh.jjj.gv.uy",
+      "kind": "download",
+      "status": "fast",
+      "latencyMs": 638,
+      "speedBps": 1494822
+    },
+    {
+      "host": "slink.ltd",
+      "kind": "web",
+      "status": "ok",
+      "latencyMs": 1871,
+      "speedBps": 0
+    },
+    {
+      "host": "gh.monlor.com",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 1560,
+      "speedBps": 336552
+    },
+    {
+      "host": "git.669966.xyz",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 1960,
+      "speedBps": 315632
+    },
+    {
+      "host": "ghfast.top",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 693,
+      "speedBps": 302453
+    },
+    {
+      "host": "github.geekery.cn",
+      "kind": "portal",
+      "status": "ok",
+      "latencyMs": 848,
+      "speedBps": 0
+    },
+    {
+      "host": "fastgit.cc",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 697,
+      "speedBps": 386461
+    },
+    {
+      "host": "ghproxy.imciel.com",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 1088,
+      "speedBps": 637597
+    },
+    {
+      "host": "gh.idayer.com",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 755,
+      "speedBps": 418830
+    },
+    {
+      "host": "free.cn.eu.org",
+      "kind": "portal",
+      "status": "ok",
+      "latencyMs": 717,
+      "speedBps": 0
+    },
+    {
+      "host": "gh.chjina.com",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 1402,
+      "speedBps": 485504
+    },
+    {
+      "host": "ghp.keleyaa.com",
+      "kind": "web",
+      "status": "ok",
+      "latencyMs": 690,
+      "speedBps": 19314
+    },
+    {
+      "host": "777.z321.cc.cd",
+      "kind": "both",
+      "status": "ok",
+      "latencyMs": 3115,
+      "speedBps": 404056
+    },
+    {
+      "host": "g.z321.cc.cd",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 687,
+      "speedBps": 316952
+    },
+    {
+      "host": "xsadwsd.kdns.fr",
+      "kind": "both",
+      "status": "ok",
+      "latencyMs": 744,
+      "speedBps": 326404
+    },
+    {
+      "host": "cdn.gh-proxy.org",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 500,
+      "speedBps": 717994
+    },
+    {
+      "host": "v4.gh-proxy.org",
+      "kind": "download",
+      "status": "fast",
+      "latencyMs": 637,
+      "speedBps": 1499373
+    },
+    {
+      "host": "v6.gh-proxy.org",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 2537,
+      "speedBps": 338286
+    },
+    {
+      "host": "axisnow.gh-proxy.org",
+      "kind": "download",
+      "status": "fast",
+      "latencyMs": 617,
+      "speedBps": 1299588
+    },
+    {
+      "host": "gh-proxy.org",
+      "kind": "download",
+      "status": "ok",
+      "latencyMs": 926,
+      "speedBps": 316952
+    },
+    {
+      "host": "api.gitproxy.dev",
+      "kind": "both",
+      "status": "ok",
+      "latencyMs": 1032,
+      "speedBps": 304227
+    }
+  ],
+  "slow": [
+    {
+      "host": "gh.dpik.top",
+      "speedBps": 88627,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "ghfile.geekertao.top",
+      "speedBps": 82621,
+      "reason": "响应异常"
+    },
+    {
+      "host": "gh-proxy.com",
+      "speedBps": 88009,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "ghm.078465.xyz",
+      "speedBps": 85274,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "github.chenc.dev",
+      "speedBps": 155450,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "gh.meali.top",
+      "speedBps": 0,
+      "reason": "响应异常"
+    },
+    {
+      "host": "gg.z321.cc.cd",
+      "speedBps": 265379,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "gh.my-website.ccwu.cc",
+      "speedBps": 258079,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "github.ikgy.top",
+      "speedBps": 223325,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "gh.07150721.xyz",
+      "speedBps": 87230,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "ghproxy.felicity.land",
+      "speedBps": 85481,
+      "reason": "速度低于阈值"
+    },
+    {
+      "host": "gh.qfmc0721.cc.cd",
+      "speedBps": 240500,
+      "reason": "速度低于阈值"
+    }
+  ],
+  "down": [
+    {
+      "host": "github.tbap.top",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "ghproxy.net",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "gh-proxy.net",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github.dpik.top",
+      "reason": "不可访问"
+    },
+    {
+      "host": "j.1lin.dpdns.org",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github.starrlzy.cn",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github-proxy.memory-echoes.cn",
+      "reason": "不可访问"
+    },
+    {
+      "host": "git.yylx.win",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.927223.xyz",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.felicity.ac.cn",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.bugdey.us.kg",
+      "reason": "不可访问"
+    },
+    {
+      "host": "j.1win.ggff.net",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.b52m.cn",
+      "reason": "不可访问"
+    },
+    {
+      "host": "down.mxw.qzz.io",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github.mxw.qzz.io",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github.tmby.shop",
+      "reason": "不可访问"
+    },
+    {
+      "host": "ghpr.cc",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.tryxd.cn",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gitproxy.click",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.ddlc.top",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gitproxy.mrhjx.cn",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.sixyin.com",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "ghpxy.hwinzniej.top",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.jasonzeng.dev",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gp.zkitefly.eu.org",
+      "reason": "不可访问"
+    },
+    {
+      "host": "ghproxy.1888866.xyz",
+      "reason": "不可访问"
+    },
+    {
+      "host": "ghp.arslantu.xyz",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github.ednovas.xyz",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "ghproxy.cxkpro.top",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github.xxlab.tech",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "proxy.yaoyaoling.net",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "ghproxy.monkeyray.net",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.noki.icu",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "g.blfrp.cn",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "githubdog.com",
+      "reason": "不可访问"
+    },
+    {
+      "host": "js.jiangss.shop",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gap.andyjin.website",
+      "reason": "不可访问"
+    },
+    {
+      "host": "cfgh.ikgy.top",
+      "reason": "速度或内容不达标"
+    },
+    {
+      "host": "gh.ruan.dpdns.org",
+      "reason": "不可访问"
+    },
+    {
+      "host": "github.nswrz.cn",
+      "reason": "不可访问"
+    },
+    {
+      "host": "gh.zhai.edu.pl",
+      "reason": "不可访问"
+    }
+  ],
+  "approved": [
+    {
+      "host": "api.gitproxy.dev",
+      "kind": "both",
+      "lists": [
+        "文件加速型",
+        "代理访问型"
+      ],
+      "metrics": {
+        "latencyMs": 198,
+        "speedBps": 3229797
+      },
+      "approvedAt": "2026-12-08T08:53:06.272Z"
+    },
+    {
+      "host": "axisnow.gh-proxy.org",
+      "kind": "download",
+      "lists": [
+        "文件加速型"
+      ],
+      "metrics": {
+        "latencyMs": 232,
+        "speedBps": 6006634
+      },
+      "approvedAt": "2026-12-08T08:53:06.272Z"
+    },
+    {
+      "host": "gh.jjj.gv.uy",
+      "kind": "download",
+      "lists": [
+        "文件加速型"
+      ],
+      "metrics": {
+        "latencyMs": 1826,
+        "speedBps": 8074492
+      },
+      "approvedAt": "2026-12-08T08:53:06.272Z"
+    },
+    {
+      "host": "v4.gh-proxy.org",
+      "kind": "download",
+      "lists": [
+        "文件加速型"
+      ],
+      "metrics": {
+        "latencyMs": 478,
+        "speedBps": 3316795
+      },
+      "approvedAt": "2026-12-08T08:53:06.272Z"
+    },
+    {
+      "host": "v6.gh-proxy.org",
+      "kind": "download",
+      "lists": [
+        "文件加速型"
+      ],
+      "metrics": {
+        "latencyMs": 318,
+        "speedBps": 8874667
+      },
+      "approvedAt": "2026-12-08T08:53:06.272Z"
+    }
+  ]
+}
