@@ -5,6 +5,10 @@
  * 静态页面 + 监测 API + 按需测速
  */
 
+// 必须在所有模块之前：config 及各模块在 require 时就会读取 process.env，
+// 而托管面板的环境变量是文件形式（.env），不自己加载就对进程不可见。
+require('./lib/envfile').load();
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
