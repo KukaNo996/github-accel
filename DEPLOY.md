@@ -10,7 +10,7 @@ cd github-accel
 node server.js          # 或 npm start
 ```
 
-启动后监听 `PORT`（默认 3000），访问 `http://localhost:3000/`。
+启动后监听 `PORT`（默认 12339），访问 `http://localhost:12339/`。
 
 此时使用 `seed/` 的基线数据（97 个镜像、18 条上报记录）。
 
@@ -65,7 +65,7 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `PORT` | 3000 | 监听端口 |
+| `PORT` | 12339 | 监听端口 |
 | `DATA_DIR` | 系统临时目录 | 运行期数据目录 |
 | `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=` |
 | `PROXY_TOKEN` 等 | 空 | 统一代理鉴权与限流，见 `docs/PROXY-ROUTER.md` |
@@ -74,6 +74,6 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 
 ```bash
 npm test                # 62 条单元测试
-curl http://127.0.0.1:3000/api/state   # 应返回 hosts 数组
-curl http://127.0.0.1:3000/api/admin/export  # 全量快照，用于重建
+curl http://127.0.0.1:12339/api/state   # 应返回 hosts 数组
+curl http://127.0.0.1:12339/api/admin/export  # 全量快照，用于重建
 ```

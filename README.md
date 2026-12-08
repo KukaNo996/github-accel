@@ -10,7 +10,7 @@ cd github-accel
 ./deploy.sh          # 一键部署：有 Docker 用 Docker，没有则直接 Node 启动
 ```
 
-默认地址 <http://localhost:3000/>。首次启动会用仓库内 `seed/` 的基线数据初始化，随后自动开始测速。
+默认地址 <http://localhost:12339/>。首次启动会用仓库内 `seed/` 的基线数据初始化，随后自动开始测速。
 
 ---
 
@@ -158,7 +158,7 @@ npm run rebuild         # restore 后立即启动
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `PORT` | 3000 | 监听端口 |
+| `PORT` | 12339 | 监听端口 |
 | `DATA_DIR` | `./data` | 数据目录（容器内 `/app/data`） |
 | `ADMIN_EMAILS` | 空 | 管理员邮箱，逗号分隔；留空时首个注册用户自动成为管理员 |
 | `PROXY_SIGN_SECRET` | 自动生成 | 路由签名密钥，首次启动生成并保存在数据目录 |
@@ -222,7 +222,7 @@ cp .env.example .env    # 至少设置 ADMIN_EMAILS 与 PORT
 
 ```nginx
 location / {
-  proxy_pass http://127.0.0.1:3000;
+  proxy_pass http://127.0.0.1:12339;
   proxy_set_header Host $host;
   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   proxy_buffering off;          # 流式下载需要

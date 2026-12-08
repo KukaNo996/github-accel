@@ -58,17 +58,17 @@
 
 ```bash
 # 网页代理（返回重写后的 HTML）
-curl -L "http://localhost:3000/proxy?u=https://github.com/jqlang/jq"
+curl -L "http://localhost:12339/proxy?u=https://github.com/jqlang/jq"
 
 # Release 文件：302 到当前最优文件镜像
-curl -I "http://localhost:3000/proxy?u=https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe"
+curl -I "http://localhost:12339/proxy?u=https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe"
 
 # 服务端流式下载：上游失败时自动切换镜像
-curl -L -o jq.exe "http://localhost:3000/proxy?u=https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe&mode=stream"
+curl -L -o jq.exe "http://localhost:12339/proxy?u=https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe&mode=stream"
 
 # 带令牌
-curl -H "X-Proxy-Token: $PROXY_TOKEN" "http://localhost:3000/proxy?u=https://github.com/jqlang/jq"
-curl -H "Authorization: Bearer $PROXY_TOKEN" "http://localhost:3000/proxy?u=https://github.com/jqlang/jq"
+curl -H "X-Proxy-Token: $PROXY_TOKEN" "http://localhost:12339/proxy?u=https://github.com/jqlang/jq"
+curl -H "Authorization: Bearer $PROXY_TOKEN" "http://localhost:12339/proxy?u=https://github.com/jqlang/jq"
 ```
 
 ### 响应头
