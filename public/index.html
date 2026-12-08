@@ -822,6 +822,14 @@
     </div>
 
     <div class="friends-grid">
+      <a class="friend-card" href="https://kukano996.github.io/" target="_blank" rel="noopener">
+        <img class="friend-avatar" src="/assets/friend-kukano996.png" alt="" width="44" height="44" loading="lazy" decoding="async" />
+        <span class="friend-body">
+          <strong>KukaNo996 Blog</strong>
+          <span class="friend-desc">库咔不想加班的个人博客站点，记录开发笔记与技术折腾</span>
+          <span class="friend-host">kukano996.github.io</span>
+        </span>
+      </a>
       <a class="friend-card" href="https://gh-proxy.com/" target="_blank" rel="noopener">
         <img class="friend-avatar" src="https://r1.gh-proxy.com/GitHub-Mark-ea2971cee799.png" alt="" width="44" height="44" loading="lazy" decoding="async" />
         <span class="friend-body">
@@ -834,6 +842,49 @@
 
     <div class="card friend-note">
       本页仅收录公开可用的站点，链接内容与可用性由对方负责，与本站在线状态无关。
+    </div>
+  </section>
+
+  <section class="view" id="view-sponsors" hidden>
+    <div class="page-head">
+      <h2>赞助鸣谢</h2>
+      <p class="page-sub">感谢以下个人与团队给予本站的支持；赞助不影响内容收录、排序与功能可用性。</p>
+    </div>
+
+    <div class="sponsor-grid">
+      <article class="sponsor-card">
+        <img
+          class="sponsor-avatar"
+          src="/assets/sponsor-kuka.jpg"
+          alt="库咔不想加班"
+          width="56"
+          height="56"
+          loading="lazy"
+          decoding="async"
+        />
+        <div class="sponsor-body">
+          <div class="sponsor-head">
+            <a class="sponsor-name" href="https://kukano996.github.io/" target="_blank" rel="noopener">库咔不想加班</a>
+            <span class="sponsor-tag">技术支持</span>
+          </div>
+          <p class="sponsor-desc">为本站提供技术方案与实现支持，站点前端与检测思路多来自与其的讨论。</p>
+        </div>
+      </article>
+
+      <article class="sponsor-card">
+        <span class="sponsor-avatar sponsor-mono" aria-hidden="true">W</span>
+        <div class="sponsor-body">
+          <div class="sponsor-head">
+            <a class="sponsor-name" href="https://wispbyte.com/" target="_blank" rel="noopener">WispByte</a>
+            <span class="sponsor-tag">服务基座支持</span>
+          </div>
+          <p class="sponsor-desc">为本站提供部署与运行环境支持，站点的在线服务构建在其之上。</p>
+        </div>
+      </article>
+    </div>
+
+    <div class="card sponsor-note">
+      希望支持本站？可通过「意见反馈」中的公众号联系作者；无论技术协助还是资源支持，都会在此列出。
     </div>
   </section>
 
@@ -912,18 +963,21 @@
     </p>
   </div>
 
-  <nav class="sf-col" aria-label="快速链接">
+  <nav class="sf-col sf-col-links" aria-label="快速链接">
     <h3>快速链接</h3>
-    <button data-goto="accel">加速链接</button>
-    <button data-goto="mirrors">镜像目录</button>
-    <button data-goto="repo">网页加速</button>
-    <button data-goto="rank">开源热榜</button>
-    <button data-goto="report">上报镜像</button>
-    <button data-goto="status">服务状态</button>
-    <button data-goto="tools">工具站</button>
-    <button data-goto="friends">友情链接</button>
-    <button data-goto="feedback">意见反馈</button>
-    <button data-goto="about">功能说明</button>
+    <div class="sf-links">
+      <button data-goto="accel">加速链接</button>
+      <button data-goto="mirrors">镜像目录</button>
+      <button data-goto="repo">网页加速</button>
+      <button data-goto="rank">开源热榜</button>
+      <button data-goto="report">上报镜像</button>
+      <button data-goto="status">服务状态</button>
+      <button data-goto="tools">工具站</button>
+      <button data-goto="friends">友情链接</button>
+      <button data-goto="sponsors">赞助鸣谢</button>
+      <button data-goto="feedback">意见反馈</button>
+      <button data-goto="about">功能说明</button>
+    </div>
   </nav>
 
   <nav class="sf-col" aria-label="开放数据">
