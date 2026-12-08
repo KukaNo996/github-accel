@@ -9,6 +9,11 @@
 // 而托管面板的环境变量是文件形式（.env），不自己加载就对进程不可见。
 require('./lib/envfile').load();
 
+// 时区固定在东八区：容器默认 UTC，会让「本周」从周一 08:00（北京时间）才切换，
+// 备份文件名也会显示成 UTC 时刻，排障时与北京时间对不上。
+// 必须在任何 Date 使用之前设置；TZ 已在 .env 或真实环境变量中给出时以外部为准。
+if (!process.env.TZ) process.env.TZ = 'Asia/Shanghai';
+
 const http = require('http');
 const fs = require('fs');
 const path = require('path');

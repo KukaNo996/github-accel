@@ -14,6 +14,11 @@
 
 process.env.BACKUP_CLI = '1';
 
+// 与 server.js 一致：先读 .env，再把时区固定到东八区。
+// 否则命令行备份出的文件名是 UTC 时刻，和站点产出的混在一起难以对照。
+require('../lib/envfile').load();
+if (!process.env.TZ) process.env.TZ = 'Asia/Shanghai';
+
 const backupjob = require('../lib/backupjob');
 
 (async () => {

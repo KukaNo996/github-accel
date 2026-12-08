@@ -69,7 +69,7 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 | `DATA_DIR` | 系统临时目录 | 运行期数据目录 |
 | `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=`；同时用作备份推送的 Bearer 凭据 |
 | `BACKUP_DIR` | `./backups/daily` | 每日备份落盘目录，**应指向持久卷** |
-| `BACKUP_KEEP` | 48 | 本地保留份数（每小时一份约 2 天），超出按时间删除最旧的 |
+| `BACKUP_KEEP` | 3 | 本地保留份数（每小时一份即 3 小时历史），超出按时间删除最旧的 |
 | `BACKUP_INTERVAL_MS` | 3600000 | 备份与同步间隔，默认 1 小时 |
 | `BACKUP_CHECK_MS` | 600000 | 检查间隔；进程内定时器不可靠，健康检查也会触发补跑 |
 | `BACKUP_WEBHOOK` | 空 | 配置后把每次备份推到该地址（首份发全量，之后只发变化） |
