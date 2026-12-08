@@ -94,7 +94,7 @@ PID_FILE="logs/app-${PORT}.pid"
 LOG_FILE="logs/app-${PORT}.log"
 
 echo "==> 后台启动"
-nohup node --experimental-sqlite server.js > "$LOG_FILE" 2>&1 &
+nohup node server.js > "$LOG_FILE" 2>&1 &
 echo "$!" > "$PID_FILE"
 
 if wait_health 45; then

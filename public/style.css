@@ -2951,263 +2951,7 @@ html.reward-open, html.reward-open body { overflow: hidden; }
   .about-grid { grid-template-columns: 1fr; }
 }
 
-/* ============ 代理登录 ============ */
-.auth-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--card-2);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: border-color .18s, color .18s, background .18s;
-}
-.auth-btn:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-.auth-btn-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-  flex: none;
-}
-.auth-btn.signed-in {
-  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
-  color: var(--text);
-}
-.auth-btn.signed-in .auth-btn-dot {
-  background: var(--ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
-}
-
-.auth-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(1, 4, 9, .66);
-  backdrop-filter: blur(4px);
-}
-.auth-modal[hidden] {
-  display: none;
-}
-body.auth-open {
-  overflow: hidden;
-}
-
-.auth-card {
-  position: relative;
-  width: min(420px, 100%);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 26px 24px 22px;
-}
-.auth-card h2 {
-  margin: 0 0 6px;
-  font-size: 18px;
-  color: var(--text);
-}
-.auth-sub {
-  margin: 0 0 18px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-.auth-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-}
-.auth-close:hover {
-  background: var(--card-2);
-  color: var(--text);
-}
-
-.auth-form[hidden],
-.auth-signedin[hidden] {
-  display: none;
-}
-.auth-label {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.auth-input {
-  width: 100%;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  box-sizing: border-box;
-}
-.auth-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
-}
-.auth-code-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-.auth-code-row .auth-input {
-  flex: 1;
-  min-width: 0;
-}
-.btn-ghost {
-  height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--card-2);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.btn-ghost:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--text);
-}
-.btn-ghost:disabled {
-  opacity: .6;
-  cursor: not-allowed;
-}
-.auth-submit {
-  width: 100%;
-  height: 42px;
-  margin-top: 14px;
-  border: 1px solid var(--green);
-  border-radius: var(--radius-sm);
-  background: var(--green);
-  color: #fff;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.auth-submit:hover:not(:disabled) {
-  background: var(--green-hi);
-  border-color: var(--green-hi);
-}
-.auth-submit:disabled {
-  opacity: .7;
-  cursor: not-allowed;
-}
-.auth-hint {
-  margin: 12px 0 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-.auth-msg {
-  margin: 10px 0 0;
-  font-size: 13px;
-  line-height: 1.5;
-  min-height: 18px;
-}
-.auth-msg.is-error { color: var(--danger); }
-.auth-msg.is-ok { color: var(--ok); }
-.auth-signedin {
-  text-align: center;
-}
-.auth-user {
-  margin: 0 0 14px;
-  font-size: 14px;
-  color: var(--text);
-  word-break: break-all;
-}
-
-@media (max-width: 640px) {
-  .auth-btn {
-    padding: 0 10px;
-    font-size: 12px;
-  }
-  .auth-card {
-    padding: 22px 18px 18px;
-  }
-}
-
-/* 登录 / 注册 标签页 */
-.auth-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 0 16px;
-  border-bottom: 1px solid var(--border);
-}
-.auth-tab {
-  flex: 1;
-  height: 36px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: color .16s, border-color .16s;
-}
-.auth-tab:hover { color: var(--text); }
-.auth-tab.active {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
-.auth-panel[hidden] { display: none; }
-.auth-form .auth-label + .auth-input { margin-bottom: 12px; }
-.auth-form .auth-code-row + .auth-label,
-.auth-form .auth-input + .auth-label { margin-top: 12px; }
-
-/* 未登录时的路由地址占位 */
-.guide-locked {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--card-2);
-}
-.guide-locked[hidden] { display: none; }
-.guide-locked p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-@media (max-width: 560px) {
-  .guide-locked { flex-direction: column; align-items: flex-start; }
-}
-
-/* ============ 反馈与后台 ============ */
+/* ============ 页面通用 ============ */
 .page-head { margin: 0 0 16px; }
 .page-head h2 { margin: 0 0 6px; font-size: 19px; }
 .page-sub { margin: 0; font-size: 13px; color: var(--muted); }
@@ -3219,36 +2963,6 @@ body.auth-open {
   padding: 18px 18px 16px;
   margin-bottom: 14px;
 }
-.panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.panel-head h3 { margin: 0; font-size: 15px; }
-
-.stack-form { display: flex; flex-direction: column; gap: 14px; }
-.field { display: flex; flex-direction: column; gap: 6px; }
-.field-label { font-size: 12.5px; color: var(--text-dim); }
-.field-label .hint { font-style: normal; color: var(--muted); font-size: 11.5px; }
-.stack-form input,
-.stack-form select,
-.stack-form textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft);
-  color: var(--text);
-  font: inherit;
-  font-size: 13.5px;
-  box-sizing: border-box;
-}
-.stack-form textarea { resize: vertical; min-height: 96px; line-height: 1.7; }
-.stack-form input:focus,
-.stack-form select:focus,
-.stack-form textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.form-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .btn {
   height: 38px;
   padding: 0 18px;
@@ -3268,80 +2982,67 @@ body.auth-open {
 .btn.danger { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); color: var(--danger); }
 .btn.small { height: 30px; padding: 0 12px; font-size: 12.5px; }
 
-.form-msg { font-size: 13px; }
-.form-msg.is-ok { color: var(--ok); }
-.form-msg.is-error { color: var(--danger); }
-
-.list-box { display: flex; flex-direction: column; gap: 10px; }
 .empty { padding: 22px 0; text-align: center; color: var(--muted); font-size: 13px; }
-
-.fb-item {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft);
-  padding: 12px 14px;
-}
-.fb-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.fb-time { font-size: 12px; color: var(--muted); margin-left: auto; }
-.fb-body { font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
-.fb-replies { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
-.fb-reply { font-size: 13px; line-height: 1.65; color: var(--text-dim); white-space: pre-wrap; }
-.fb-reply b { color: var(--ok); font-weight: 600; }
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  background: var(--card-2);
-}
-.badge.pending { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
-.badge.processing { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.badge.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
-.badge.rejected { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
-.badge.banned { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
-
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
-.tab {
-  height: 36px;
-  padding: 0 16px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-.admin-pane { min-height: 120px; }
-
-.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-.tbl th, .tbl td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-.tbl th { color: var(--muted); font-weight: 500; font-size: 12px; }
-.tbl td.mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
-.row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.gate-text { margin: 0 0 12px; font-size: 13.5px; color: var(--text-dim); }
 
 @media (max-width: 560px) {
   .panel { padding: 14px; }
-  .tbl th:nth-child(3), .tbl td:nth-child(3) { display: none; }
 }
 
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (max-width: 560px) { .two-col { grid-template-columns: 1fr; } }
-.fb-input {
-  width: 100%;
-  padding: 8px 10px;
+/* ===== 意见反馈：公众号二维码引导 ===== */
+.fb-qr-panel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+  padding: 22px;
+}
+.fb-qr-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+/* 二维码为白底位图，补白边与浅色底衬，避免暗色主题下与卡片糊在一起 */
+.fb-qr-img {
+  display: block;
+  width: 220px;
+  height: 220px;
+  padding: 8px;
+  background: #fff;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg-soft);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  box-sizing: border-box;
+  box-sizing: content-box;
+}
+.fb-qr-cap {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+.fb-qr-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fb-qr-title { margin: 0; font-size: 15px; font-weight: 650; }
+.fb-qr-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--text-dim);
+}
+.fb-qr-steps li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
+.fb-qr-tip {
+  margin: 2px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+@media (max-width: 720px) {
+  .fb-qr-panel { grid-template-columns: 1fr; gap: 16px; padding: 16px; }
+  .fb-qr-img { width: 180px; height: 180px; }
+  .fb-qr-steps { font-size: 13px; }
 }

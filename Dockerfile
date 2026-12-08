@@ -15,10 +15,9 @@ COPY moderation.json ./
 
 ENV NODE_ENV=production \
     PORT=3000 \
-    DATA_DIR=/app/data \
-    NODE_OPTIONS=--experimental-sqlite
+    DATA_DIR=/app/data
 
 RUN mkdir -p /app/data
 
 EXPOSE 3000
-CMD ["node", "--experimental-sqlite", "server.js"]
+CMD ["node", "server.js"]

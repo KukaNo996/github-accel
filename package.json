@@ -5,15 +5,13 @@
   "description": "GitHub 加速镜像导航与可用性监测",
   "main": "server.js",
   "scripts": {
-    "start": "node --experimental-sqlite server.js",
-    "dev": "node --experimental-sqlite server.js",
+    "start": "node server.js",
+    "dev": "node server.js",
     "test": "node --test test/*.test.js",
     "backup": "node scripts/backup.js",
     "restore": "node scripts/restore.js backups/latest.json --apply",
     "rebuild": "node scripts/restore.js backups/latest.json --apply && node server.js",
-    "backup:archive": "node scripts/backup.js --archive",
-    "migrate": "node scripts/import-migrated.mjs",
-    "export:cloud": "node scripts/export-cloud.mjs"
+    "backup:archive": "node scripts/backup.js --archive"
   },
   "engines": {
     "node": ">=22.5.0"

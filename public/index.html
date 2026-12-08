@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
 <meta name="theme-color" content="#0a0c11">
-<meta name="description" content="加速导航 —— GitHub 加速镜像导航：实时监测加速站可用性与速度，自动剔除失效镜像，内置网页加速与开源榜单。">
-<title>加速导航 · GitHub 加速镜像导航</title>
+<meta name="description" content="Github Go加速导航 —— GitHub 加速镜像导航：实时监测加速站可用性与速度，自动剔除失效镜像，内置网页加速与开源榜单。">
+<title>Github Go加速导航 · GitHub 加速镜像导航</title>
 <link rel="stylesheet" href="/style.css?v=20261208LOCAL1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230d1117'/><path d='M9.5 10v12' stroke='%238b949e' stroke-width='3' stroke-linecap='round'/><circle cx='9.5' cy='9.6' r='3.4' fill='%233fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='%23484f58'/><path d='M9.5 16h5.6' stroke='%233fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='%23e6edf3'/></svg>">
 </head>
@@ -16,7 +16,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"><svg viewBox='0 0 32 32' width='22' height='22'><path d='M9.5 10v12' stroke='currentColor' stroke-width='3' stroke-linecap='round' opacity='.5'/><circle cx='9.5' cy='9.6' r='3.4' fill='#3fb950'/><circle cx='9.5' cy='22.4' r='3.4' fill='currentColor' opacity='.42'/><path d='M9.5 16h5.6' stroke='#3fb950' stroke-width='3' stroke-linecap='round'/><path d='M18.6 11.4l6 4.6-6 4.6z' fill='currentColor'/></svg></span>
       <div class="brand-text">
-        <strong>加速导航</strong>
+        <strong>Github Go加速导航</strong>
         <span id="liveLabel"><i class="live-dot"></i><em>监测中</em></span>
       </div>
     </div>
@@ -677,7 +677,7 @@
 
     <div class="card about-hero">
       <p class="about-lead">
-        加速导航是一个 GitHub 加速镜像的<b>导航与实时监测</b>站点：持续检测各镜像站的可用性与下载速度，
+        Github Go加速导航是一个 GitHub 加速镜像的<b>导航与实时监测</b>站点：持续检测各镜像站的可用性与下载速度，
         失效自动剔除、恢复自动回流，并提供统一路由入口、网页浏览、开源热榜与服务监控。
       </p>
       <p class="about-sub">它不存储、不分发任何仓库内容，只负责"帮你找到此刻最快、最稳的入口"。</p>
@@ -785,43 +785,33 @@
   <section class="view" id="view-feedback" hidden>
     <div class="page-head">
       <h2>意见反馈</h2>
-      <p class="page-sub">提交使用中遇到的问题或建议，处理进展会在这里更新。</p>
+      <p class="page-sub">请扫码关注公众号后直接发送消息，我们会人工查看并回复。</p>
     </div>
 
-    <div class="panel">
-      <div class="panel-head"><h3>提交反馈</h3></div>
-      <form class="stack-form" id="fbForm">
-        <label class="field">
-          <span class="field-label">反馈类型</span>
-          <select id="fbCategory">
-            <option value="bug">功能异常</option>
-            <option value="mirror">镜像失效</option>
-            <option value="blocked">内容误判</option>
-            <option value="feature">功能建议</option>
-            <option value="other">其他</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">反馈内容 <em class="hint">5–1000 字</em></span>
-          <textarea id="fbContent" rows="5" maxlength="1000" placeholder="请描述具体情况，例如出现问题的地址、操作步骤"></textarea>
-        </label>
-        <label class="field">
-          <span class="field-label">联系方式 <em class="hint">选填</em></span>
-          <input id="fbContact" maxlength="120" placeholder="邮箱或其他联系方式，便于管理员回复你">
-        </label>
-        <div class="form-actions">
-          <button class="btn primary" id="fbSubmit" type="submit">提交反馈</button>
-          <span class="form-msg" id="fbMsg" role="status" aria-live="polite"></span>
-        </div>
-      </form>
-    </div>
+    <div class="panel fb-qr-panel">
+      <figure class="fb-qr-figure">
+        <img
+          class="fb-qr-img"
+          src="/assets/wechat-feedback-qr.jpg"
+          alt="公众号「技术慢递」二维码，微信扫码后发送消息反馈"
+          width="258"
+          height="258"
+          loading="lazy"
+          decoding="async"
+        />
+        <figcaption class="fb-qr-cap">微信扫码 · 公众号「技术慢递」</figcaption>
+      </figure>
 
-    <div class="panel">
-      <div class="panel-head">
-        <h3>我的反馈</h3>
-        <button class="btn ghost" id="fbReload" type="button">刷新</button>
+      <div class="fb-qr-body">
+        <h3 class="fb-qr-title">扫码关注后发送消息反馈</h3>
+        <ol class="fb-qr-steps">
+          <li>用微信「扫一扫」扫描左侧二维码，或在微信中长按识别图片，关注公众号。</li>
+          <li>进入公众号对话框，直接发送你遇到的问题或建议。</li>
+          <li>建议附上出问题的页面地址、操作步骤与报错截图，便于快速定位。</li>
+          <li>我们会在公众号内回复处理结果，无需在站内等待。</li>
+        </ol>
+        <p class="fb-qr-tip">公众号名称：技术慢递 · 反馈内容仅用于问题排查，请勿发送账号、密码等敏感信息。</p>
       </div>
-      <div class="list-box" id="fbList"></div>
     </div>
   </section>
 
@@ -915,7 +905,7 @@
   <div class="sf-main">
     <div class="sf-brand">
       <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="22" height="22"><path d="M9.5 10v12" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".5"/><circle cx="9.5" cy="9.6" r="3.4" fill="#3fb950"/><circle cx="9.5" cy="22.4" r="3.4" fill="currentColor" opacity=".42"/><path d="M9.5 16h5.6" stroke="#3fb950" stroke-width="3" stroke-linecap="round"/><path d="M18.6 11.4l6 4.6-6 4.6z" fill="currentColor"/></svg></span>
-      <strong>加速导航</strong>
+      <strong>Github Go加速导航</strong>
     </div>
     <p class="sf-desc">
       GitHub 加速镜像导航 —— 实时检测各加速站可用性与速度，失效自动剔除、恢复自动重新收录；内置网页加速、开源热榜与服务状态。
@@ -945,7 +935,7 @@
 
   <div class="sf-bottom">
     <span>本站仅聚合公开的镜像站点并提供导航，不存储、不分发任何仓库内容；所有仓库与项目版权归原作者所有。</span>
-    <span>© 2026 加速导航</span>
+    <span>© 2026 Github Go加速导航</span>
   </div>
 </footer>
 

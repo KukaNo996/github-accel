@@ -8,8 +8,6 @@ services:
     environment:
       PORT: "3000"
       DATA_DIR: /app/data
-      # 用逗号分隔的邮箱指定管理员；留空时首个注册用户自动成为管理员
-      ADMIN_EMAILS: "${ADMIN_EMAILS:-}"
       # 路由签名密钥：留空则首次启动自动生成并保存在数据目录
       PROXY_SIGN_SECRET: "${PROXY_SIGN_SECRET:-}"
     volumes:

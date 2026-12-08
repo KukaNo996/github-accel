@@ -1,8 +1,8 @@
-# 加速导航 · GitHub 加速镜像导航
+# Github Go加速导航 · GitHub 加速镜像导航
 
-实时检测 GitHub 加速镜像的可用性与速度，失效自动剔除、恢复自动回收；内置统一路由、网页视图、开源热榜、运行监控、内容审核、意见反馈与管理后台。
+实时检测 GitHub 加速镜像的可用性与速度，失效自动剔除、恢复自动回收；内置统一路由、网页视图、开源热榜、运行监控、内容审核，意见反馈引导至公众号。
 
-单端口 Node 服务，**零外部依赖**：不需要单独的数据库、不需要构建步骤。数据落在本地 SQLite（Node 内置 `node:sqlite`），也可用一条命令跑在 Docker 里。
+单端口 Node 服务，**零外部依赖**：不需要单独的数据库、不需要构建步骤。数据以 JSON 快照落在数据目录，也可用一条命令跑在 Docker 里。
 
 ```bash
 git clone https://github.com/KukaNo996/github-accel.git
@@ -26,17 +26,15 @@ cd github-accel
 | 运行监控 | 请求量、成功率、P95 延迟、流量、按镜像统计与最近日志 |
 | 镜像上报 | 提交镜像地址后由服务端实测收录，失败给出具体归因 |
 | 内容审核 | 热榜与网页视图统一过审，命中即拦截；规则外置为 `moderation.json`，改完 60 秒内生效 |
-| 账号体系 | 全站需登录；邮箱 + 密码，密码 `scrypt` 加盐哈希，会话为 HttpOnly Cookie |
-| 意见反馈 | 用户提交反馈并查看处理进度与管理员回复 |
-| 管理后台 | 反馈列表 / 详情 / 回复与状态流转、用户封禁与解封、数据源增删启停 |
-| 封禁拦截 | 被封禁用户访问任意页面统一返回「无访问权限」，接口返回 `USER_BANNED` |
+| 免登录 | 全站无需注册或登录，打开即用；不再有账号、会话与后台 |
+| 意见反馈 | 引导用户微信扫码关注公众号后直接发送消息 |
 | 数据可迁移 | 线上快照可导出、导入并做一致性校验 |
 
 ## 运行要求
 
 | 项 | 要求 |
 | --- | --- |
-| Node | **≥ 22.5.0**（内置 SQLite 需 `--experimental-sqlite`，启动脚本已自动带上） |
+| Node | **≥ 22.5.0**（与 `package.json` 的 engines 一致；已无 SQLite 依赖） |
 | 运行时依赖 | 无（`package.json` 无 dependencies） |
 | 可选 | Docker + Compose（用于容器化部署） |
 
@@ -62,7 +60,7 @@ cd github-accel
 
 ```bash
 npm install          # 无依赖，仅生成 lockfile
-npm start            # 等价于 node --experimental-sqlite server.js
+npm start            # 等价于 node server.js
 PORT=8080 npm start  # 换端口
 ```
 
@@ -75,20 +73,13 @@ docker compose logs -f
 
 数据通过 `./data:/app/data` 卷持久化，镜像内不含任何业务数据。
 
-## 账号与权限
+## 免登录
 
-首次打开站点会强制登录/注册；除健康检查与登录相关接口外，所有页面与 API 都要求有效会话。
+全站无需注册或登录，所有页面与 API 直接可用；服务端不维护账号、会话、封禁，也不提供管理后台。
 
-| 角色 | 获得方式 | 权限 |
-| --- | --- | --- |
-| 普通用户 | 注册邮箱 + 密码（≥8 位） | 浏览与使用站点、提交并查看自己的反馈 |
-| 管理员 | `ADMIN_EMAILS` 指定，或**首个注册用户自动成为管理员** | 反馈回复与状态流转、用户封禁/解封、数据源配置 |
-
-要点：
-
-- 会话 Cookie 名 `ga_session`，`HttpOnly` + `SameSite=Lax`，服务端建会话、可随时吊销；
-- 路由地址使用登录身份签发的一次性票据换取 `uid + HMAC 签名`，缺凭据返回 `401 AUTH_REQUIRED`，签名不符或被换用他人 `uid` 返回 `401 AUTH_INVALID`；
-- 所有写操作的归属字段（`owner_id`）由服务端强制填充，前端无法伪造。
+- 站点没有用户写入类接口，唯一可写的数据是镜像上报，由服务端实测后落盘；
+- `/proxy` 的 `uid` / `sig` 参数仅用于区分真实用户，缺失或失效时一律按匿名放行；
+- 意见反馈不落库，页面引导用户微信扫码关注公众号后直接发送消息。
 
 ## 统一路由
 
@@ -107,10 +98,7 @@ docker compose logs -f
 
 | 接口 | 方法 | 说明 |
 | --- | --- | --- |
-| `/api/health` | GET | 健康检查（免登录），返回 `{ok, uptimeSec, round, hosts}` |
-| `/api/auth/register` `/api/auth/login` `/api/auth/logout` | POST | 注册 / 登录 / 退出 |
-| `/api/auth/me` `/api/auth/password` | GET / POST | 当前用户、修改密码 |
-| `/api/db/<表>` | GET / POST / PATCH / DELETE | 通用数据接口，按表做行级权限（反馈、回复、票据、数据源、用户状态） |
+| `/api/health` | GET | 健康检查，返回 `{ok, uptimeSec, round, hosts}` |
 | `/api/state` | GET | 镜像状态与统计快照 |
 | `/api/status` `/api/history` `/api/speed` | GET | 可用率、历史趋势、测速 |
 | `/api/trending?type=week\|all` | GET | 热榜 |
@@ -118,8 +106,6 @@ docker compose logs -f
 | `/api/releases` | GET | Release 列表与附件直链 |
 | `/api/report` `/api/reports` `/api/report-quota` | POST / GET | 镜像上报与额度 |
 | `/api/proxy/health` `/api/proxy/stats` `/api/proxy/logs` | GET | 路由健康、指标与日志 |
-| `/api/proxy/grant` | POST | 用一次性票据换取 `uid + 签名` |
-| `/api/session` | GET / POST / DELETE | 会话状态查询、兼容旧登录流程、退出 |
 | `/api/sources` | GET | 当前生效的数据源配置 |
 | `/api/netcheck` `/api/netcheck/stats` | GET / POST | 网络检测 |
 | `/api/admin/export` | GET | 全量快照，可配 `BACKUP_TOKEN` 保护 |
@@ -138,7 +124,6 @@ docker compose logs -f
 
 | 位置 | 用途 |
 | --- | --- |
-| `data/app.db` | SQLite 主库（用户、会话、反馈、封禁、数据源、票据） |
 | `data/state.json` `reports.json` | 镜像状态与上报记录 |
 | `seed/` | 随仓库提交的基线数据，首次启动导入 |
 | `backups/latest.json` | 最近一次线上快照，用于重建 |
@@ -150,7 +135,7 @@ npm run restore         # 校验后写入 seed/
 npm run rebuild         # restore 后立即启动
 ```
 
-备份即复制 `data/` 目录；WAL 模式下建议停机备份，或用 `sqlite3 data/app.db ".backup out.db"`。
+备份即复制 `data/` 目录：运行期状态与上报记录都是纯文件，无数据库需要单独导出。
 
 ## 配置
 
@@ -160,7 +145,6 @@ npm run rebuild         # restore 后立即启动
 | --- | --- | --- |
 | `PORT` | 12339 | 监听端口 |
 | `DATA_DIR` | `./data` | 数据目录（容器内 `/app/data`） |
-| `ADMIN_EMAILS` | 空 | 管理员邮箱，逗号分隔；留空时首个注册用户自动成为管理员 |
 | `PROXY_SIGN_SECRET` | 自动生成 | 路由签名密钥，首次启动生成并保存在数据目录 |
 | `PROXY_ENABLED` | 1 | 是否启用统一路由 |
 | `PROXY_ALLOW_IPS` | 空 | 来源 IP 白名单，支持 `10.` 前缀与 `10.*` |
@@ -176,9 +160,8 @@ npm run rebuild         # restore 后立即启动
 ```
 server.js              单端口 HTTP 服务、路由与门禁
 lib/                   引擎、检测、选路、路由、审核等模块
-lib/standalone/        SQLite 数据层、自有账号体系、/api/auth 与 /api/db
 public/                前端页面与静态资源
-scripts/               备份、恢复、迁移导入、启动脚本
+scripts/               备份、恢复、启动脚本
 seed/                  随包基线数据
 backups/               线上快照与迁移数据
 test/                  单元测试
@@ -193,19 +176,19 @@ Dockerfile / docker-compose.yml
 npm test
 ```
 
-当前 **78 条**用例全部通过，覆盖镜像类型判定、上报审核、分享码透传、路由鉴权、备份恢复往返等。
+当前 **68 条**用例全部通过，覆盖镜像类型判定、上报审核、分享码透传、路由鉴权、备份恢复往返等。
 
 一键部署脚本的实测结论（Node 22.23.4 / Windows + Linux shell）：
 
 | 场景 | 结果 |
 | --- | --- |
-| `./deploy.sh` 冷启动（空数据目录） | 通过：自建库、健康检查就绪、首个用户自动成为管理员 |
+| `./deploy.sh` 冷启动（空数据目录） | 通过：健康检查就绪、页面可直接访问 |
 | 重复执行 | 通过：检测到已在运行，直接返回 0，不重复启动 |
 | `--docker`（本机无 Docker） | 正确返回 1 并提示改用 `--node` |
 | `--help` / 未知参数 | 正常输出 / 返回 1 |
 | 启动失败（端口被占用） | 正确返回 1、提示日志位置，并清理 pid 文件 |
 | 同目录多端口并存 | pid 与日志按端口区分（`logs/app-<端口>.pid` 与 `.log`），互不覆盖 |
-| 数据持久化 | 重启后用户、反馈、镜像数据完整保留 |
+| 数据持久化 | 重启后镜像状态与上报记录完整保留 |
 
 ## 部署到服务器
 
@@ -213,7 +196,7 @@ npm test
 # 1) 拉取代码
 git clone https://github.com/KukaNo996/github-accel.git && cd github-accel
 # 2) 配置
-cp .env.example .env    # 至少设置 ADMIN_EMAILS 与 PORT
+cp .env.example .env    # 至少确认 PORT
 # 3) 启动
 ./deploy.sh
 ```
