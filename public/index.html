@@ -39,7 +39,6 @@
           <button data-view="status" role="menuitem">服务状态</button>
           <button data-view="tools" role="menuitem">工具站</button>
           <button data-view="feedback" role="menuitem">意见反馈</button>
-          <button data-view="admin" role="menuitem">管理后台</button>
           <button data-view="about" role="menuitem">功能说明</button>
         </div>
       </div>
@@ -483,11 +482,7 @@
           <span class="hint">固定入口，一个地址支持网页访问与文件下载，自动选择当前最优镜像</span>
         </div>
       </div>
-      <div class="guide-locked" id="proxyLocked">
-        <p>登录后会生成专属的统一路由地址，地址内包含你的身份标识；未登录时不会展示地址。</p>
-        <button class="mini-btn accent" id="proxyLoginBtn" type="button">登录并生成</button>
-      </div>
-      <div class="guide-url" id="proxyAddressRow" hidden>
+      <div class="guide-url" id="proxyAddressRow">
         <code id="proxyBase">/proxy</code>
         <button class="mini-btn accent" id="proxyCopy">复制地址</button>
       </div>
@@ -830,29 +825,6 @@
     </div>
   </section>
 
-  <section class="view" id="view-admin" hidden>
-    <div class="page-head">
-      <h2>管理后台</h2>
-      <p class="page-sub">仅管理员可操作。反馈回复、用户状态与数据源变更都会记录处理人与时间。</p>
-    </div>
-
-    <div class="panel" id="adminGate" hidden>
-      <p class="gate-text" id="adminGateText">请先登录管理员账号。</p>
-      <div class="form-actions">
-        <button class="btn primary" id="adminLoginBtn" type="button">登录</button>
-      </div>
-    </div>
-
-    <div class="admin-body" id="adminBody" hidden>
-      <div class="tabs" role="tablist">
-        <button class="tab active" data-admin-tab="feedback" type="button" role="tab">反馈管理</button>
-        <button class="tab" data-admin-tab="users" type="button" role="tab">用户管理</button>
-        <button class="tab" data-admin-tab="sources" type="button" role="tab">数据源配置</button>
-      </div>
-      <div class="admin-pane" id="adminPane"></div>
-    </div>
-  </section>
-
   <section class="view" id="view-friends" hidden>
     <div class="section-head">
       <h2>友情链接</h2>
@@ -907,7 +879,6 @@
   <button data-view="status" role="menuitem">服务状态</button>
   <button data-view="tools" role="menuitem">工具站</button>
   <button data-view="feedback" role="menuitem">意见反馈</button>
-  <button data-view="admin" role="menuitem">管理后台</button>
   <button data-view="about" role="menuitem">功能说明</button>
 </div>
 
@@ -962,7 +933,6 @@
     <button data-goto="tools">工具站</button>
     <button data-goto="friends">友情链接</button>
     <button data-goto="feedback">意见反馈</button>
-    <button data-goto="admin">管理后台</button>
     <button data-goto="about">功能说明</button>
   </nav>
 
@@ -979,62 +949,7 @@
   </div>
 </footer>
 
-<div class="auth-modal" id="authModal" hidden>
-  <div class="auth-card" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-    <button class="auth-close" id="authClose" type="button" aria-label="关闭">×</button>
-    <h2 id="authTitle">登录或注册</h2>
-    <p class="auth-sub">本站所有功能都需要登录后使用，使用邮箱和密码登录或注册。</p>
 
-    <div class="auth-signedin" id="authSignedIn" hidden>
-      <p class="auth-user">已登录：<span id="authUserMail">—</span></p>
-      <button class="btn-ghost" id="authSignOut" type="button">退出登录</button>
-    </div>
-
-    <div class="auth-panel" id="authPanel">
-      <div class="auth-tabs" role="tablist">
-        <button class="auth-tab active" id="tabLogin" type="button" role="tab" aria-selected="true" data-auth-tab="login">密码登录</button>
-        <button class="auth-tab" id="tabCode" type="button" role="tab" aria-selected="false" data-auth-tab="code" hidden>验证码登录</button>
-        <button class="auth-tab" id="tabSignup" type="button" role="tab" aria-selected="false" data-auth-tab="signup">注册</button>
-      </div>
-
-      <form class="auth-form" id="authFormLogin" autocomplete="on">
-        <label class="auth-label" for="loginEmail">邮箱</label>
-        <input class="auth-input" id="loginEmail" type="email" name="email" placeholder="you@example.com" required>
-        <label class="auth-label" for="loginPassword">密码</label>
-        <input class="auth-input" id="loginPassword" type="password" name="password" placeholder="请输入密码" required>
-        <button class="auth-submit" id="loginSubmit" type="submit">登录</button>
-        <p class="auth-hint">还没有账号？切换到「注册」，用邮箱和密码创建。</p>
-      </form>
-
-      <form class="auth-form" id="authFormCode" autocomplete="on" hidden>
-        <label class="auth-label" for="codeEmail">邮箱</label>
-        <input class="auth-input" id="codeEmail" type="email" name="email" placeholder="you@example.com" required>
-        <div class="auth-code-row">
-          <input class="auth-input" id="codeCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位验证码">
-          <button class="btn-ghost" id="codeSendCode" type="button">获取验证码</button>
-        </div>
-        <button class="auth-submit" id="codeSubmit" type="submit">验证码登录</button>
-        <p class="auth-hint">不想记密码时用验证码登录；未注册的邮箱验证后会自动创建账号。</p>
-      </form>
-
-      <form class="auth-form" id="authFormSignup" autocomplete="on" hidden>
-        <label class="auth-label" for="signupEmail">邮箱</label>
-        <input class="auth-input" id="signupEmail" type="email" name="email" placeholder="you@example.com" required>
-        <div class="auth-code-row">
-          <input class="auth-input" id="signupCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位验证码">
-          <button class="btn-ghost" id="signupSendCode" type="button">获取验证码</button>
-        </div>
-        <label class="auth-label" for="signupPassword">设置密码</label>
-        <input class="auth-input" id="signupPassword" type="password" name="new-password" placeholder="至少 8 位，建议字母加数字" required>
-        <button class="auth-submit" id="signupSubmit" type="submit">注册并登录</button>
-        <p class="auth-hint">注册仅需邮箱和密码；首个注册的账号会自动成为管理员。</p>
-      </form>
-
-      <p class="auth-msg" id="authMsg" role="status" aria-live="polite"></p>
-    </div>
-
-  </div>
-</div>
 
 <script src="/app.js?v=20261205LOCAL1"></script>
 </body>

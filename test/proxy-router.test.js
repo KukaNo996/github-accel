@@ -100,26 +100,23 @@ test('连续失败触发熔断，成功后恢复', () => {
   assert.ok(proxy.scoreHost(h, 'web') >= 0);
 });
 
-test('代理强制要求 uid + 有效签名，缺一即拒', () => {
+test('代理全站免登录：无凭据按匿名放行，有效凭据识别真实用户', () => {
   const userauth = require('../lib/userauth');
   const uid = 'u_test_credential_01';
   const sig = userauth.signUid(uid);
   const url = (qs) => new URL('http://x/proxy?u=https://github.com/a/b' + (qs ? '&' + qs : ''));
 
-  // 无凭据
-  assert.strictEqual(proxy.authorize(req(), url('')).code, 401);
-  assert.strictEqual(proxy.authorize(req(), url('')).codeName, 'AUTH_REQUIRED');
-  // 只有 uid 或只有 sig
-  assert.strictEqual(proxy.authorize(req(), url('uid=' + uid)).code, 401);
-  assert.strictEqual(proxy.authorize(req(), url('sig=' + sig)).code, 401);
-  // 伪造签名
-  assert.strictEqual(proxy.authorize(req(), url(`uid=${uid}&sig=forged`)).code, 401);
-  assert.strictEqual(proxy.authorize(req(), url(`uid=${uid}&sig=forged`)).codeName, 'AUTH_INVALID');
-  // 用他人 uid 复用签名
-  assert.strictEqual(proxy.authorize(req(), url(`uid=u_other&sig=${sig}`)).code, 401);
-  // 有效凭据：query 与 header 两种形式
-  assert.ok(proxy.authorize(req(), url(`uid=${uid}&sig=${sig}`)).ok);
-  assert.ok(proxy.authorize(req({ 'x-proxy-uid': uid, 'x-proxy-sig': sig }), url('')).ok);
+  // 无凭据：匿名放行，不再 401
+  assert.strictEqual(proxy.authorize(req(), url('')).ok, true);
+  assert.strictEqual(proxy.authorize(req(), url('')).uid, 'anon');
+  // 只有 uid 或只有 sig：仍按匿名
+  assert.strictEqual(proxy.authorize(req(), url('uid=' + uid)).uid, 'anon');
+  assert.strictEqual(proxy.authorize(req(), url('sig=' + sig)).uid, 'anon');
+  // 伪造签名：降级为匿名，不拦截
+  assert.strictEqual(proxy.authorize(req(), url(`uid=${uid}&sig=forged`)).uid, 'anon');
+  // 有效凭据：识别真实用户（query 与 header 两种形式）
+  assert.strictEqual(proxy.authorize(req(), url(`uid=${uid}&sig=${sig}`)).uid, uid);
+  assert.strictEqual(proxy.authorize(req({ 'x-proxy-uid': uid, 'x-proxy-sig': sig }), url('')).uid, uid);
 });
 
 test('IP 白名单支持精确匹配与前缀', () => {

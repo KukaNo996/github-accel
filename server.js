@@ -296,13 +296,8 @@ async function handleApi(req, res, url) {
     );
   }
 
-  // 全站登录门禁：除会话与凭据签发接口外，其余接口都必须有有效登录会话
-  // （/api/proxy/grant 自身校验一次性票据，是建立会话的前置步骤，不能反过来被门禁拦住）
-  const gated = sessionFromRequest(req);
-  const gateExempt = route === '/api/session' || route === '/api/proxy/grant' || route === '/api/health';
-  if (!gated && !gateExempt) {
-    return sendJson(res, 401, { ok: false, code: 'LOGIN_REQUIRED', error: '请先登录或注册后再访问' }, 'no-store');
-  }
+  // 全站免登录：不再做会话门禁，任何匿名请求都可访问业务接口。
+  // 管理员类写操作若需要保护，由后端在具体接口内按 token 判定，不在入口统一拦截。
 
   // 当前生效的数据源配置（公开只读，后台可改，改后 30 秒内生效）
   if (route === '/api/sources' && req.method === 'GET') {
@@ -687,21 +682,6 @@ async function handleApi(req, res, url) {
    * 重新发布后运行期目录会按种子初始化，得到与导出时一致的站点。
    * 若设置了 BACKUP_TOKEN，则必须带 ?token= 才能读取。
    */
-  if (route === '/api/admin/export' && req.method === 'GET') {
-    const need = process.env.BACKUP_TOKEN || '';
-    if (need && (url.searchParams.get('token') || '') !== need) {
-      return sendJson(res, 401, { ok: false, error: '无权访问' });
-    }
-    return sendJson(res, 200, {
-      ok: true,
-      kind: 'github-accel-backup',
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      state: engine.state,
-      reports: reports.all(),
-    });
-  }
-
   /* ---------------- 网络检测 ---------------- */
 
   if (route === '/api/netcheck' && req.method === 'GET') {
