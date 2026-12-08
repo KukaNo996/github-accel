@@ -7,18 +7,6 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) =>
   String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/* ================= 代理登录（WorkBuddy 云服务 · 邮箱验证码） =================
- * 只有代理需要登录，站内其余功能不依赖这里的登录态。
- * 登录成功后向服务端换取 { uid, sig }，代理链接携带二者作为唯一鉴权依据；
- * 服务端在 /proxy 上强制校验，缺一即拒。
- */
-const CLOUD_PUBLIC = {
-  endpoint: 'https://accelerate-navigation.app.workbuddy.host',
-  oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
-  publishableKey: 'wbpk_9aqT1octdDatvZbLrNS8Ng_h0ZFEN3aTmtYmOibkbXTgc9ua5lNAFDU',
-};
-
-
 /* ================= 本地数据适配器（独立部署） =================
  * 保持原有 from().select()/eq()/insert() 的写法，实际请求打到本站 /api/db/<table>。
  * 权限在服务端判定，前端不参与授权决策。
@@ -155,6 +143,8 @@ function switchAuthTab(tab) {
 }
 
 function openAuthModal(afterLogin) {
+  if (!$('#authModal')) return; // 登录弹窗已移除
+  if (!$('#authModal')) return; // 登录弹窗已移除（全站免登录）
   const modal = $('#authModal');
   if (!modal) return;
   AUTH.afterLogin = typeof afterLogin === 'function' ? afterLogin : null;
@@ -636,6 +626,7 @@ function switchView(view) {
     }
   }
   if (view === 'feedback') loadMyFeedback();
+  if (view === 'admin') initAdminView();
 
   window.scrollTo({ top: 0, behavior: 'auto' });
   if (view === 'rank' && !rankLoaded[rankTab]) {
@@ -879,15 +870,13 @@ function proxyGuideUrl(target, mode) {
   return location.origin + proxyGuidePath(target, mode);
 }
 
-/** 只含入口、分享码与登录凭据的地址，不含目标参数 */
 function proxyGuideUrlBase() {
   return location.origin + '/proxy';
 }
 
 /** 登录状态变化后重建页面上所有代理链接 */
 function rebuildProxyLinks() {
-  // 全站免登录：地址始终可见，不再依赖登录态
-  const signed = true;
+  const signed = true; // 全站免登录，地址始终可见
   const baseUrl = proxyGuideUrlBase();
 
   const locked = $('#proxyLocked');
@@ -2746,7 +2735,425 @@ function renderDonut(st) {
   }
 }
 
+/** 近 7 天柱状趋势：每天一根，按可直连/不可直连堆叠 */
+function renderTrend(st) {
+  const box = $('#ncTrendChart');
+  if (!box) return;
 
+  const daily = st.daily || {};
+  const days = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const row = daily[key] || { checks: 0, direct: 0, partial: 0, blocked: 0 };
+    days.push({ key, label: `${d.getMonth() + 1}/${d.getDate()}`, ...row });
+  }
+
+  const max = Math.max(1, ...days.map((d) => d.checks || 0));
+  box.innerHTML = days
+    .map((d) => {
+      const h = Math.round(((d.checks || 0) / max) * 100);
+      const g = d.checks ? Math.round((d.direct / d.checks) * h) : 0;
+      const w = d.checks ? Math.round((d.partial / d.checks) * h) : 0;
+      const b = Math.max(0, h - g - w);
+      return `
+      <div class="nc-trend-col" title="${d.key}：${d.checks} 次">
+        <div class="nc-trend-bars">
+          <i class="good" style="height:${g}%"></i>
+          <i class="warn" style="height:${w}%"></i>
+          <i class="bad" style="height:${b}%"></i>
+        </div>
+        <span class="nc-trend-x">${d.label}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+function renderNcStats(st) {
+  if (!st) return;
+
+  const checks = st.checks || 0;
+  const visitors = st.visitors || 0;
+  const direct = st.direct || 0;
+  const rate = checks ? Math.round((direct / checks) * 1000) / 10 : 0;
+  const reach = checks ? Math.round(((direct + (st.partial || 0)) / checks) * 1000) / 10 : 0;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const todayChecks = (st.daily && st.daily[today] && st.daily[today].checks) || 0;
+
+  countUp($('#ncStatChecks'), checks);
+  countUp($('#ncStatVisitors'), visitors);
+  countUp($('#ncStatRate'), rate, { suffix: '%', decimals: 1 });
+  countUp($('#ncTodayChecks'), todayChecks);
+  countUp($('#ncReachRate'), reach, { suffix: '%', decimals: 1 });
+
+  // 平均首包耗时：只统计有响应的检测，能反映整体网络质量
+  countUp($('#ncAvgMs'), st.avgMs || 0, { suffix: ' ms' });
+
+  for (const [id, v] of [
+    ['#ncLegGood', direct],
+    ['#ncLegWarn', st.partial || 0],
+    ['#ncLegBad', st.blocked || 0],
+  ]) {
+    const el = $(id);
+    if (el) el.textContent = String(v);
+  }
+
+  renderDonut(st);
+  renderTrend(st);
+
+  const hint = $('#ncStatsHint');
+  if (hint && st.updatedAt) {
+    hint.textContent = '更新于 ' + relTime(st.updatedAt);
+  }
+}
+
+async function loadNcStats() {
+  try {
+    const r = await fetch('/api/netcheck/stats', { cache: 'no-store' });
+    const j = await r.json();
+    if (j && j.ok) renderNcStats(j);
+  } catch {
+    /* 统计失败不影响检测 */
+  }
+}
+
+async function runNetCheck() {
+  const btn = $('#ncRun');
+  const resultCard = $('#ncResultCard');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '检测中…';
+  }
+  $('#ncIp').textContent = '获取中…';
+
+  // 1) 出口 IP（服务端回显，最可靠）
+  let info = null;
+  try {
+    const r = await fetch('/api/netcheck', { cache: 'no-store' });
+    info = await r.json();
+    if (info && info.ok) {
+      $('#ncIp').textContent = info.ip || '未知';
+      const parts = [];
+      if (info.healthyNodes) parts.push(`可用节点 ${info.healthyNodes}/${info.totalNodes}`);
+      parts.push(`检测于 ${new Date(info.at).toLocaleTimeString('zh-CN', { hour12: false })}`);
+      $('#ncSub').textContent = parts.join(' · ');
+      const cp = $('#ncCopyIp');
+      if (cp) cp.disabled = false;
+    }
+  } catch {
+    $('#ncIp').textContent = '获取失败';
+    $('#ncSub').textContent = '请检查网络后重试';
+  }
+
+  // 2) 直连质量：图片探测为主，失败再用 fetch 兜底确认
+  const tests = [];
+  for (const t of NC_TARGETS) {
+    let res = await probeImage(t.url, 6000);
+    if (!res.ok) {
+      const alt = await probeFetch(t.probe, 5000);
+      if (alt.ok) res = alt;
+    }
+    tests.push({ id: t.id, label: t.label, ok: res.ok, ms: res.ms });
+  }
+
+  const v = ncVerdict(tests);
+  resultCard.hidden = false;
+
+  $('#ncVerdict').className = 'nc-verdict ' + v.level;
+  $('#ncVerdict').innerHTML = `
+    <div class="nc-v-title">${esc(v.title)}</div>
+    <div class="nc-v-desc">${esc(v.desc)}</div>`;
+
+  $('#ncVerdictHint').textContent =
+    v.okCount === tests.length ? `全部 ${tests.length} 项可达` : `${v.okCount}/${tests.length} 项可达`;
+
+  $('#ncTests').innerHTML = tests
+    .map(
+      (t) => `
+    <div class="nc-row">
+      <span class="nc-dot ${t.ok ? 'ok' : 'bad'}"></span>
+      <span class="nc-name">${esc(t.label)}</span>
+      <span class="nc-time">${t.ok ? t.ms + ' ms' : '不可达'}</span>
+    </div>`
+    )
+    .join('');
+
+  const advice = [];
+  if (v.level === 'good') {
+    advice.push('可以直接打开 GitHub 与 raw 链接；下载大文件时若速度不理想，再到「加速」页选一个节点。');
+  } else if (v.level === 'warn') {
+    advice.push('部分目标不通或偏慢，推荐在「加速」页任选一个节点作为下载前缀。');
+    advice.push('浏览仓库页面可直接用「网页」页的内嵌转发，无需额外配置。');
+  } else {
+    advice.push('当前网络无法直连 GitHub，建议：① 用「网页」页的内嵌转发查看仓库；② 在「加速」页复制节点前缀拼接下载链接。');
+  }
+  $('#ncAdvice').innerHTML = advice.map((a) => `<p>· ${esc(a)}</p>`).join('');
+
+  // 上报结果用于统计（失败不打断用户流程）
+  try {
+    const rep = await fetch('/api/netcheck/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        level: v.level,
+        okCount: v.okCount,
+        total: tests.length,
+        avgMs: v.avg,
+      }),
+    });
+    const rj = await rep.json();
+    if (rj && rj.ok && rj.stats) renderNcStats(rj.stats);
+  } catch {
+    /* ignore */
+  }
+
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '重新检测';
+  }
+}
+
+if ($('#ncRun')) {
+  $('#ncRun').addEventListener('click', runNetCheck);
+}
+if ($('#ncCopyIp')) {
+  $('#ncCopyIp').addEventListener('click', () => {
+    const ip = ($('#ncIp').textContent || '').trim();
+    if (ip && ip !== '检测中…' && ip !== '获取中…') copy(ip, '已复制 IP');
+  });
+}
+
+/* ================= 启动 ================= */
+bindContrib();
+loadState();
+setInterval(() => loadState(true), 20000);
+
+// 停留在检测页时定时刷新统计，让新增的检测数据能以增长动画呈现
+setInterval(() => {
+  if (S.view === 'check' && document.visibilityState === 'visible') loadNcStats();
+}, 30000);
+
+// 页面重新可见时立即刷新
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') loadState(true);
+});
+
+
+
+/* ================= 启动：代理登录态 ================= */
+var viewBooted = false;
+(function bootAuth() {
+  bindAuthUI();
+  renderAuthState();
+
+  const requireSignIn = () => {
+    if (isSignedIn()) return;
+    // 全站登录：未登录时强制登录/注册，不允许绕过
+    AUTH.mandatory = true;
+    renderAuthState();
+    openAuthModal();
+  };
+
+  if (initCloudClient()) restoreAuth().then(requireSignIn).catch(requireSignIn);
+  else requireSignIn();
+
+  setTimeout(() => { viewBooted = true; }, 0);
+})();
+
+/* ================= 反馈与后台（扩展模块） ================= */
+
+const FB_STATUS = {
+  pending: { text: '待处理', cls: 'pending' },
+  processing: { text: '处理中', cls: 'processing' },
+  done: { text: '已处理', cls: 'done' },
+  rejected: { text: '已驳回', cls: 'rejected' },
+};
+
+const FB_CATEGORY = {
+  bug: '功能异常',
+  mirror: '镜像失效',
+  blocked: '内容误判',
+  feature: '功能建议',
+  other: '其他',
+};
+
+function fbStatusBadge(status) {
+  const s = FB_STATUS[status] || { text: status || '待处理', cls: 'pending' };
+  return `<span class="badge ${s.cls}">${esc(s.text)}</span>`;
+}
+
+function fbMsg(text, kind) {
+  const el = $('#fbMsg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'form-msg' + (kind ? ' is-' + kind : '');
+}
+
+function renderFbItem(item, replies, admin) {
+  const cat = FB_CATEGORY[item.category] || item.category || '其他';
+  const when = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '';
+  const replyHtml = (replies || [])
+    .map(
+      (r) =>
+        `<div class="fb-reply"><b>管理员回复</b> · ${esc(new Date(r.created_at).toLocaleString('zh-CN'))}<br>${esc(r.content)}</div>`,
+    )
+    .join('');
+
+  const adminBlock = admin
+    ? `<div class="fb-replies" style="margin-top:12px;border-left-color:var(--accent)">
+        <textarea class="fb-input" data-reply-input="${item.id}" rows="3" maxlength="800" placeholder="填写回复内容"></textarea>
+        <div class="row-actions" style="margin-top:8px">
+          <select class="fb-input" data-reply-status="${item.id}">
+            <option value="processing">标记处理中</option>
+            <option value="done">标记已处理</option>
+            <option value="rejected">标记驳回</option>
+          </select>
+          <button class="btn small primary" data-reply-submit="${item.id}" type="button">回复并更新状态</button>
+        </div>
+      </div>`
+    : '';
+
+  return `<div class="fb-item">
+    <div class="fb-head">
+      ${fbStatusBadge(item.status)}
+      <span class="badge">${esc(cat)}</span>
+      ${admin ? `<span class="badge mono">${esc(item.owner_id || '')}</span>` : ''}
+      <span class="fb-time">${esc(when)}</span>
+    </div>
+    <div class="fb-body">${esc(item.content)}</div>
+    ${item.contact ? `<div class="fb-time" style="margin-top:6px">联系方式：${esc(item.contact)}</div>` : ''}
+    ${replyHtml ? `<div class="fb-replies">${replyHtml}</div>` : ''}
+    ${adminBlock}
+  </div>`;
+}
+
+/* ---------- 反馈页 ---------- */
+
+async function submitFeedback(e) {
+  if (e) e.preventDefault();
+  if (!AUTH.cloud || !isSignedIn()) {
+    fbMsg('请先登录后再提交反馈', 'error');
+    openAuthModal();
+    return;
+  }
+
+  const content = String(($('#fbContent') || {}).value || '').trim();
+  const contact = String(($('#fbContact') || {}).value || '').trim();
+  const category = ($('#fbCategory') || {}).value || 'other';
+
+  if (content.length < 5) return fbMsg('请至少填写 5 个字，便于我们定位问题', 'error');
+  if (content.length > 1000) return fbMsg('反馈内容最多 1000 字', 'error');
+
+  const btn = $('#fbSubmit');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '提交中…';
+  }
+  fbMsg('');
+
+  const { error } = await DB.from('feedbacks').insert({
+    content,
+    category,
+    contact: contact || null,
+  });
+
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '提交反馈';
+  }
+
+  if (error) {
+    fbMsg('提交失败：' + (error.message || '请稍后重试'), 'error');
+    return;
+  }
+
+  if ($('#fbContent')) $('#fbContent').value = '';
+  if ($('#fbContact')) $('#fbContact').value = '';
+  fbMsg('提交成功，已记录你的反馈；处理进展与回复会显示在下方列表', 'ok');
+  loadMyFeedback();
+}
+
+async function loadMyFeedback() {
+  const box = $('#fbList');
+  if (!box) return;
+
+  if (!AUTH.cloud || !isSignedIn()) {
+    box.innerHTML = '<div class="empty">登录后可查看自己提交的反馈</div>';
+    return;
+  }
+
+  box.innerHTML = '<div class="empty">加载中…</div>';
+
+  const { data, error } = await AUTH.cloud.database
+    .from('feedbacks')
+    .select('id,content,category,contact,status,created_at')
+    .order('created_at', { ascending: false })
+    .limit(20);
+
+  if (error) {
+    box.innerHTML = '<div class="empty">加载失败：' + esc(error.message || '请稍后重试') + '</div>';
+    return;
+  }
+  if (!data || !data.length) {
+    box.innerHTML = '<div class="empty">还没有提交过反馈</div>';
+    return;
+  }
+
+  const ids = data.map((d) => d.id);
+  const rep = await AUTH.cloud.database
+    .from('feedback_replies')
+    .select('feedback_id,content,status,created_at')
+    .in('feedback_id', ids)
+    .order('created_at', { ascending: true });
+  const replies = (rep && rep.data) || [];
+
+  box.innerHTML = data.map((it) => renderFbItem(it, replies.filter((r) => r.feedback_id === it.id), false)).join('');
+}
+
+/* ---------- 管理后台 ---------- */
+
+const ADMIN = { tab: 'feedback', isAdmin: false, ready: false };
+
+async function adminSession() {
+  try {
+    const res = await fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' });
+    return (await res.json()) || { signedIn: false };
+  } catch {
+    return { signedIn: false };
+  }
+}
+
+async function initAdminView() {
+  const gate = $('#adminGate');
+  const body = $('#adminBody');
+  if (!gate || !body) return;
+
+  const sess = await adminSession();
+
+  if (!sess.signedIn || !sess.admin) {
+    ADMIN.isAdmin = false;
+    gate.hidden = false;
+    body.hidden = true;
+    const txt = $('#adminGateText');
+    if (txt) {
+      txt.textContent = !sess.signedIn
+        ? '请先登录管理员账号（登录方式与站内一致）。'
+        : sess.banned
+          ? '当前账号已被限制访问，无法进入后台。'
+          : '当前账号不是管理员，无法访问后台。';
+    }
+    const btn = $('#adminLoginBtn');
+    if (btn) btn.textContent = sess.signedIn ? '切换账号' : '登录';
+    return;
+  }
+
+  ADMIN.isAdmin = true;
+  gate.hidden = true;
+  body.hidden = false;
+  renderAdminPane();
+}
 
 function switchAdminTab(tab) {
   ADMIN.tab = ['feedback', 'users', 'sources'].includes(tab) ? tab : 'feedback';
