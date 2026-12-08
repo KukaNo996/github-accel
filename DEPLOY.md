@@ -69,7 +69,10 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 | `DATA_DIR` | 系统临时目录 | 运行期数据目录 |
 | `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=`；同时用作备份推送的 Bearer 凭据 |
 | `BACKUP_DIR` | `./backups/daily` | 每日备份落盘目录，**应指向持久卷** |
-| `BACKUP_KEEP` | 3 | 本地保留份数（每小时一份即 3 小时历史），超出按时间删除最旧的 |
+| `BACKUP_KEEP` | 3 | 全量备份保留份数（每小时一份即 3 小时历史），超出按时间删除最旧的 |
+| `BACKUP_SLIM` | 1 | 是否产出精简快照；置 0 关闭 |
+| `BACKUP_SLIM_KEEP` | 3 | 小时级精简快照保留份数 |
+| `BACKUP_SLIM_DAILY_KEEP` | 30 | 天级精简快照保留份数（每天一份，覆盖同一日期文件） |
 | `BACKUP_INTERVAL_MS` | 3600000 | 备份与同步间隔，默认 1 小时 |
 | `BACKUP_CHECK_MS` | 600000 | 检查间隔；进程内定时器不可靠，健康检查也会触发补跑 |
 | `BACKUP_WEBHOOK` | 空 | 配置后把每次备份推到该地址（首份发全量，之后只发变化） |
@@ -101,8 +104,28 @@ node scripts/backup-daily.js --if-due   # 距上次不足 24 小时则跳过
 node scripts/backup-daily.js --info     # 只查看状态
 ```
 
-单份快照含节点全量状态、上报记录与各数据文件原文（可逐字节还原）；
+单份全量快照含节点全量状态、上报记录与各数据文件原文（可逐字节还原）；
 `index.json` 里每份都带相对上一份的 `added / removed / changed` 节点清单与新增上报条数。
+
+
+### 精简快照（长期兜底）
+
+全量快照约 1.2MB，其中大部分是可重算的榜单与简介缓存；真正不可再生的是
+节点清单、上报记录、状态判定、监控统计与网络检测统计，这部分单独存一份精简快照，
+约 100KB（全量的 1/12）：
+
+| 段 | 内容 |
+| --- | --- |
+| `nodes` | 节点清单：host / name / baseUrl / kind / source |
+| `status` | 状态清单：可用性判定、速度、延迟、检测次数、剔除原因 |
+| `reports` | 上报清单：提交记录与审核结果 |
+| `monitor` | 监控清单：请求趋势、组件统计、事件与最近检测日志（截断） |
+| `netcheck` | 检测清单：访客网络检测统计 |
+
+落盘位置：`BACKUP_DIR/slim/`（小时级，保留 3 份）与 `BACKUP_DIR/slim-daily/`
+（天级，每天覆盖同一日期文件，保留 30 天）。约 3MB 覆盖「3 小时精细 + 30 天兜底」。
+
+恢复优先级：全量备份 → Git 远端 → **精简快照** → 仓库快照 → seed 基线。
 
 ## 自检
 
