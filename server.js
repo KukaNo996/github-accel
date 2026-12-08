@@ -344,6 +344,8 @@ async function handleApi(req, res, url) {
       uptimeSec: Math.round(process.uptime()),
       round: engine.state.round,
       hosts: engine.state.hosts.length,
+      // 暴露运行期目录：排查「重新部署后数据回退」时，第一眼看它落在哪个路径
+      dataDir: require('./lib/datadir').DATA_DIR,
       backup: backupjob.info(),
     });
   }
