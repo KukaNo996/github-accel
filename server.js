@@ -869,7 +869,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // 兼容「代理式」调用：部分软件会把目标写在请求行里（absolute-form），
-  // 只把 /proxy?sharecode= 作为基地址。这里把目标转成统一的 u 参数再处理，
+  // 只把 /proxy 作为基地址。这里把目标转成统一的 u 参数再处理，
   // 否则这类客户端会因为拿不到目标而失败。
   let reqUrl = req.url || '/';
   if (/^https?:\/\//i.test(reqUrl)) {
@@ -901,14 +901,13 @@ const server = http.createServer(async (req, res) => {
    */
   if (/^\/(https?:\/\/)/i.test(url.pathname)) {
     const sp = new URLSearchParams(url.search);
-    const share = sp.get('sharecode');
-    const token = sp.get('token');
+    // 历史链接可能带上平台网关的 sharecode，这里直接丢弃，不再向后传递
     sp.delete('sharecode');
+    const token = sp.get('token');
     sp.delete('token');
     const rest = sp.toString();
     const target = url.pathname.slice(1) + (rest ? '?' + rest : '');
     let next = '/proxy?u=' + encodeURIComponent(target);
-    if (share) next += '&sharecode=' + encodeURIComponent(share);
     if (token) next += '&token=' + encodeURIComponent(token);
     url = new URL(next, url.origin);
   }

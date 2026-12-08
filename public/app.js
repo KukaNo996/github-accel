@@ -1,66 +1,5 @@
 'use strict';
 
-/* ================= 分享码透传 =================
- * 平台网关要求所有请求携带 sharecode，否则返回 403「链接不完整」。
- * 站内链接与接口请求统一透传当前分享码，保证在无 cookie 的环境
- * （微信内置浏览器、Safari 隐私模式等）也能正常跳转与取数。
- * 分享码同时写入 localStorage：地址栏没有参数时沿用上次的值，
- * 这样代理地址的展示在不同入口下保持一致。
- */
-const SHARE_CODE = (() => {
-  const fromUrl = new URLSearchParams(location.search).get('sharecode') || '';
-  try {
-    if (fromUrl) {
-      localStorage.setItem('sharecode', fromUrl);
-      return fromUrl;
-    }
-    return localStorage.getItem('sharecode') || '';
-  } catch {
-    return fromUrl;
-  }
-})();
-
-function withShare(href) {
-  if (!SHARE_CODE) return href;
-  try {
-    const u = new URL(href, location.origin);
-    if (u.origin !== location.origin) return href;
-    if (!u.searchParams.has('sharecode')) u.searchParams.set('sharecode', SHARE_CODE);
-    return u.pathname + u.search + u.hash;
-  } catch {
-    return href;
-  }
-}
-
-function applyShareToLinks(root) {
-  if (!SHARE_CODE || !root || !root.querySelectorAll) return;
-  root.querySelectorAll('a[href^="/"]').forEach((a) => {
-    const h = a.getAttribute('href');
-    if (!h || h.includes('sharecode=')) return;
-    a.setAttribute('href', withShare(h));
-  });
-}
-
-if (SHARE_CODE && typeof window.fetch === 'function') {
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = function patchedFetch(input, init) {
-    let next = input;
-    try {
-      if (typeof input === 'string' && input.startsWith('/')) next = withShare(input);
-      else if (input instanceof Request) {
-        const u = new URL(input.url);
-        if (u.origin === location.origin && !u.searchParams.has('sharecode')) {
-          u.searchParams.set('sharecode', SHARE_CODE);
-          next = new Request(u.toString(), input);
-        }
-      }
-    } catch {
-      next = input;
-    }
-    return nativeFetch(next, init);
-  };
-}
-
 /* ================= 工具 ================= */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -931,9 +870,6 @@ if (moreBtn && moreMenu) {
  */
 function proxyGuidePath(target, mode) {
   const q = new URLSearchParams();
-  if (SHARE_CODE) q.set('sharecode', SHARE_CODE);
-  if (AUTH.uid) q.set('uid', AUTH.uid);
-  if (AUTH.sig) q.set('sig', AUTH.sig);
   if (target) q.set('u', target);
   if (mode) q.set('mode', mode);
   return '/proxy?' + q.toString();
@@ -945,10 +881,7 @@ function proxyGuideUrl(target, mode) {
 
 /** 只含入口、分享码与登录凭据的地址，不含目标参数 */
 function proxyGuideUrlBase() {
-  const q = new URLSearchParams();
-  if (SHARE_CODE) q.set('sharecode', SHARE_CODE);
-  const qs = q.toString();
-  return location.origin + '/proxy' + (qs ? '?' + qs : '');
+  return location.origin + '/proxy';
 }
 
 /** 登录状态变化后重建页面上所有代理链接 */
