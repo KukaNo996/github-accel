@@ -552,6 +552,9 @@ async function handleApi(req, res, url) {
       ip: clientIp(req),
       ua: req.headers['user-agent'],
     });
+    // 收录成功立刻落一份备份：每日备份之间若发生重新部署，
+    // 运行期目录会被清空，新收录的节点只能靠这份备份恢复。
+    if (r && r.status === 'approved') backupjob.run('report').catch(() => {});
     return sendJson(res, r.ok ? 200 : 400, r);
   }
 

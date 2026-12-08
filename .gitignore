@@ -25,3 +25,6 @@ desktop.ini
 
 # 打包产物
 dist/
+
+# 每日备份产物（本地调试/运行期快照，不入库）
+backups/daily/
