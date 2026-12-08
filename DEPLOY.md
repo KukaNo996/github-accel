@@ -67,13 +67,35 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 | --- | --- | --- |
 | `PORT` | 12339 | 监听端口 |
 | `DATA_DIR` | 系统临时目录 | 运行期数据目录 |
-| `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=` |
+| `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=`；同时用作备份推送的 Bearer 凭据 |
+| `BACKUP_DIR` | `./backups/daily` | 每日备份落盘目录，**应指向持久卷** |
+| `BACKUP_KEEP` | 14 | 保留份数，超出按时间删除最旧的 |
+| `BACKUP_INTERVAL_MS` | 86400000 | 备份间隔，默认 24 小时 |
+| `BACKUP_CHECK_MS` | 600000 | 检查间隔；进程内定时器不可靠，健康检查也会触发补跑 |
+| `BACKUP_WEBHOOK` | 空 | 配置后把每次备份推到该地址（首份发全量，之后只发变化） |
 | `PROXY_TOKEN` 等 | 空 | 统一代理鉴权与限流，见 `docs/PROXY-ROUTER.md` |
+
+### 每日备份
+
+进程内自带调度：启动后补跑一次，之后每 10 分钟检查是否满 24 小时；托管沙箱零访问会回收进程，
+所以 `GET /api/health` 也会作为唤醒信号触发补跑，备份状态直接从该接口的 `backup` 字段读取。
+
+已有 cron / 任务计划时也可以外部驱动（二者等价，`--if-due` 天然防重复）：
+
+```bash
+node scripts/backup-daily.js            # 立即备份一次
+node scripts/backup-daily.js --if-due   # 距上次不足 24 小时则跳过
+node scripts/backup-daily.js --info     # 只查看状态
+```
+
+单份快照含节点全量状态、上报记录与各数据文件原文（可逐字节还原）；
+`index.json` 里每份都带相对上一份的 `added / removed / changed` 节点清单与新增上报条数。
 
 ## 自检
 
 ```bash
-npm test                # 62 条单元测试
+npm test                # 86 条单元测试
 curl http://127.0.0.1:12339/api/state   # 应返回 hosts 数组
 curl http://127.0.0.1:12339/api/admin/export  # 全量快照，用于重建
+curl http://127.0.0.1:12339/api/health | grep backup  # 备份状态
 ```

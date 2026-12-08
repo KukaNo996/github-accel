@@ -10,6 +10,8 @@
     "dev": "node server.js",
     "test": "node --test test/*.test.js",
     "backup": "node scripts/backup.js",
+    "backup:daily": "node scripts/backup-daily.js",
+    "backup:daily:info": "node scripts/backup-daily.js --info",
     "restore": "node scripts/restore.js backups/latest.json --apply",
     "rebuild": "node scripts/restore.js backups/latest.json --apply && node server.js",
     "backup:archive": "node scripts/backup.js --archive"

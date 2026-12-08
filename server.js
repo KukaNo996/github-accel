@@ -22,6 +22,7 @@ const statusLib = require('./lib/status');
 const reports = require('./lib/reports');
 const subscriptions = require('./lib/subscriptions');
 const netcheck = require('./lib/netcheck');
+const backupjob = require('./lib/backupjob');
 const { checkSpeed } = require('./lib/checks');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -335,11 +336,15 @@ async function handleApi(req, res, url) {
   }
 
   if (route === '/api/health' && req.method === 'GET') {
+    // 托管沙箱在零访问时会回收进程，定时器随之停摆；
+    // 健康检查是唯一稳定会被外部调用的入口，用它做备份任务的唤醒补偿。
+    backupjob.tick('health').catch(() => {});
     return sendJson(res, 200, {
       ok: true,
       uptimeSec: Math.round(process.uptime()),
       round: engine.state.round,
       hosts: engine.state.hosts.length,
+      backup: backupjob.info(),
     });
   }
 
@@ -503,7 +508,8 @@ async function handleApi(req, res, url) {
 
   if (route === '/api/trending' && req.method === 'GET') {
     const force = url.searchParams.get('refresh') === '1';
-    const type = url.searchParams.get('type') === 'all' ? 'all' : 'week';
+    const rawType = url.searchParams.get('type');
+    const type = rawType === 'all' || rawType === 'zh' ? rawType : 'week';
     const pageSize = Math.max(1, Math.min(Number(url.searchParams.get('pageSize') || 10), 50));
     const asked = Math.max(1, Math.min(Number(url.searchParams.get('page') || 1), 1000));
 
@@ -827,6 +833,9 @@ server.listen(config.port, '0.0.0.0', () => {
   setInterval(() => {
     trending.get('all').catch(() => {});
   }, 12 * 60 * 60 * 1000).unref?.();
+
+  // 每日全量备份：启动即补一次，之后每 10 分钟检查是否满 24 小时
+  backupjob.start();
 });
 
 process.on('SIGTERM', () => {

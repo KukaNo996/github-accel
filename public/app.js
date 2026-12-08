@@ -1801,8 +1801,8 @@ $('#reportInput').addEventListener('keydown', (e) => {
 
 /* ================= 榜单（本周增长 / 高星总榜） ================= */
 let rankTab = 'week';
-const rankPage = { week: 1, all: 1 };
-const rankLoaded = { week: false, all: false };
+const rankPage = { week: 1, all: 1, zh: 1 };
+const rankLoaded = { week: false, all: false, zh: false };
 const PAGE_SIZE = 10;
 
 const LANG_COLOR = {
@@ -1911,6 +1911,9 @@ function renderRank(d, meta, tab, animate = true) {
   if (tab === 'all') {
     if (titleEl) titleEl.textContent = '高星总榜';
     weekEl.innerHTML = `按仓库总 star 排序 · 更新于 ${relTime(d.at)}`;
+  } else if (tab === 'zh') {
+    if (titleEl) titleEl.textContent = '中文热榜';
+    weekEl.innerHTML = `${esc(d.weekLabel || '')} · 中文项目 star 增长 · 更新于 ${relTime(d.at)}`;
   } else {
     if (titleEl) titleEl.textContent = '本周热榜';
     weekEl.innerHTML = `${esc(d.weekLabel)} · 第 ${d.weekNo} 周 · 更新于 ${relTime(d.at)}`;
@@ -1941,10 +1944,10 @@ function renderRank(d, meta, tab, animate = true) {
   list.innerHTML = items
     .map((it, i) => {
       const proxied = proxyGuidePath(it.url);
-      const right =
-        tab === 'all'
-          ? `<span class="r-stars">★ ${compactNum(it.stars)}</span>`
-          : `<span class="r-delta">+${Number(it.weekDelta).toLocaleString('en-US')}</span>`;
+      const hasDelta = tab !== 'all' && it.weekDelta != null && it.weekDelta > 0;
+      const right = hasDelta
+        ? `<span class="r-delta">+${Number(it.weekDelta).toLocaleString('en-US')}</span>`
+        : `<span class="r-stars">★ ${compactNum(it.stars)}</span>`;
       const anim = animate ? ` style="animation-delay:${Math.min(i * 20, 160)}ms"` : '';
       return `
       <article class="rank-item${animate ? '' : ' no-anim'}"${anim}>
@@ -1960,7 +1963,7 @@ function renderRank(d, meta, tab, animate = true) {
         </div>
         <div class="r-meta">
           ${it.language ? `<span class="lang"><i style="background:${langColor(it.language)}"></i>${esc(it.language)}</span>` : ''}
-          ${tab === 'week' ? `<span>★ ${compactNum(it.stars)}</span>` : ''}
+          ${tab !== 'all' ? `<span>★ ${compactNum(it.stars)}</span>` : ''}
           <span>${esc(it.owner || '')}</span>
           <a class="r-open" href="${esc(proxied)}" target="_blank" rel="noopener">打开</a>
         </div>
