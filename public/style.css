@@ -2815,7 +2815,7 @@ html.reward-open, html.reward-open body { overflow: hidden; }
 /* ============ 友情链接页 ============ */
 .friends-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
 }
 .friend-card {
@@ -2853,7 +2853,8 @@ html.reward-open, html.reward-open body { overflow: hidden; }
 /* ============ 赞助鸣谢页 ============ */
 .sponsor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  /* auto-fit：卡片少时撑满整行，不留右侧空轨道 */
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 12px;
 }
 .sponsor-card {

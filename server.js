@@ -81,6 +81,29 @@ function sendJson(res, code, obj, cache = 'no-store') {
   res.end(body);
 }
 
+/**
+ * 静态资源版本号：由 app.js / style.css 的 mtime + 大小派生。
+ * 内容一变，HTML 里引用的 ?v= 就变，CDN 与浏览器必然回源取新文件，
+ * 避免「新 HTML + 旧 CSS」这种半新半旧的混合状态。
+ */
+let assetVerCache = { at: 0, v: '0' };
+function assetVersion() {
+  const now = Date.now();
+  if (now - assetVerCache.at < 60_000) return assetVerCache.v;
+  const parts = [];
+  for (const f of ['public/app.js', 'public/style.css']) {
+    try {
+      const st = fs.statSync(path.join(__dirname, f));
+      parts.push(`${Math.floor(st.mtimeMs)}-${st.size}`);
+    } catch {
+      parts.push('0');
+    }
+  }
+  const v = crypto.createHash('sha1').update(parts.join('|')).digest('hex').slice(0, 10);
+  assetVerCache = { at: now, v };
+  return v;
+}
+
 function sendFile(res, filePath, isHead) {
   fs.stat(filePath, (err, st) => {
     if (err || !st.isFile()) {
@@ -89,10 +112,31 @@ function sendFile(res, filePath, isHead) {
     }
     const ext = path.extname(filePath).toLowerCase();
     const isHtml = ext === '.html';
+
+    // HTML 不缓存，同时把资源占位符替换成当前版本号
+    if (isHtml) {
+      let html;
+      try {
+        html = fs.readFileSync(filePath, 'utf8').replace(/__ASSET_V__/g, assetVersion());
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Internal Error');
+      }
+      const body = Buffer.from(html, 'utf8');
+      res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'text/html; charset=utf-8',
+        'Content-Length': body.length,
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(isHead ? undefined : body);
+    }
+
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Content-Length': st.size,
-      'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600',
+      // 资源 URL 已带内容版本号，可放心长缓存；版本变化会自然换 URL
+      'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
     });
     if (isHead) return res.end();
