@@ -257,9 +257,8 @@
     <div class="card rank-head">
       <div class="rank-head-main">
         <h2 id="rankTitle">本周高星项目</h2>
-        <p class="hint" id="rankWeek">正在统计本周 star 增长…</p>
+        <p class="hint" id="rankWeek">每天 07:00（北京时间）自动更新</p>
       </div>
-      <button class="act" id="rankRefresh">刷新</button>
     </div>
     <div class="seg" id="rankSeg">
       <button class="seg-btn active" data-rank="week">本周增长</button>
@@ -714,7 +713,7 @@
         </button>
         <button type="button" class="about-item" data-goto="rank">
           <b>开源热榜</b>
-          <span>本周增长榜与高星总榜，可直接跳到对应仓库的加速地址。</span>
+          <span>本周增长榜、中文热榜与高星总榜，每天 07:00（北京时间）自动更新，可直接跳到对应仓库的加速地址。</span>
         </button>
         <button type="button" class="about-item" data-goto="monitor">
           <b>运行监控</b>
@@ -744,7 +743,7 @@
       <ul class="about-list">
         <li><b>分片滚动复检</b>：每批只测约 20% 的节点，每 10 分钟推进一批，约一小时完整覆盖一次；打开页面不会触发全量重测。</li>
         <li><b>高频抽样</b>：每分钟对 1 个节点做轻量校验，用于快速感知整体可用性变化，不参与剔除判定。</li>
-        <li><b>剔除规则</b>：完整检测中连续 3 次失败判为异常、连续 2 轮低速移出目录；被剔除的每 30 分钟复检一次，恢复即自动回流。</li>
+        <li><b>剔除规则</b>：完整检测中连续 3 次失败判为异常、连续 2 轮低速移出目录；被剔除的每 30 分钟复检一次，恢复即自动回流；已剔除镜像也支持手动「重新测试」，每镜像每小时一次，合格即重新收录。</li>
         <li><b>同站保护</b>：同一节点两次完整检测间隔不少于 30 分钟，避免短时间内重复请求触发对方风控。</li>
       </ul>
     </div>

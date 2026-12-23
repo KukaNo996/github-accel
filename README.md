@@ -18,11 +18,11 @@ cd github-accel
 
 | 模块 | 说明 |
 | --- | --- |
-| 镜像监测 | 定时测速与内容校验，按极速 / 可用 / 低速 / 异常分档；连续失败剔除，恢复自动回归 |
+| 镜像监测 | 定时测速与内容校验，按极速 / 可用 / 低速 / 异常分档；连续失败剔除，恢复自动回归；已剔除镜像可手动重新测试，每镜像每小时一次，合格自动重新收录 |
 | 智能选路 | 按健康度、速度、历史成功率、延迟、当前负载综合评分；失败自动换源、连续失败熔断、冷却后自愈 |
 | 统一路由 `/proxy` | 同一入口按目标类型分流：网页返回重写后的页面，文件默认 302 到最优镜像或由服务端流式转发 |
 | 网页视图 `/web` | 站内浏览 github.com 页面，去除脚本并改写链接，不依赖目标站可达性 |
-| 开源热榜 | 本周增长榜、中文项目热榜与高星总榜，带缓存与分页 |
+| 开源热榜 | 本周增长榜、中文项目热榜与高星总榜，每天北京时间 07:00 自动刷新，只读缓存与分页，无手动刷新 |
 | 每小时备份 | 全量快照落盘并同步到 Gitee，本地保留最新 3 份；索引记录相对上一份的节点增删改 |
 | 运行监控 | 请求量、成功率、P95 延迟、流量、按镜像统计与最近日志 |
 | 镜像上报 | 提交镜像地址后由服务端实测收录，失败给出具体归因 |
@@ -102,7 +102,8 @@ docker compose logs -f
 | `/api/health` | GET | 健康检查，返回 `{ok, uptimeSec, round, hosts}` |
 | `/api/state` | GET | 镜像状态与统计快照 |
 | `/api/status` `/api/history` `/api/speed` | GET | 可用率、历史趋势、测速 |
-| `/api/trending?type=week\|all` | GET | 热榜 |
+| `/api/host/retest` | POST | 手动重新测试已剔除镜像（每镜像每小时一次，合格自动重新收录） |
+| `/api/trending?type=week\|zh\|all` | GET | 热榜（只读缓存，不触发抓取） |
 | `/api/repo` `/api/repo/file` `/api/repo/download` | GET | 仓库元信息、文件预览与下载 |
 | `/api/releases` | GET | Release 列表与附件直链 |
 | `/api/report` `/api/reports` `/api/report-quota` | POST / GET | 镜像上报与额度 |
@@ -110,6 +111,16 @@ docker compose logs -f
 | `/api/sources` | GET | 当前生效的数据源配置 |
 | `/api/netcheck` `/api/netcheck/stats` | GET / POST | 网络检测 |
 | `/api/admin/export` | GET | 全量快照，可配 `BACKUP_TOKEN` 保护 |
+
+## 热榜调度
+
+本周增长榜（`week`）、中文热榜（`zh`）与高星总榜（`all`）每天北京时间 **07:00**（`Asia/Shanghai`）自动刷新一次：
+
+- 三份榜单按 `week → zh → all` 顺序抓取，同一时刻只有一个刷新任务，避免并发触发 GitHub 限流；
+- 托管沙箱在 07:00 未运行（零访问被回收）时，进程启动后或下一次周期检查会补跑当天这一轮；
+- 按东八区自然日去重，最近一次成功调度日期持久化在数据目录的 `trending-schedule.json`，同一天多次重启或定时器抖动不会重复抓取 GitHub；
+- 页面与 `/api/trending` 只读缓存，**已移除手动刷新**；没有任何 HTTP 请求路径会触发 GitHub API 调用，缓存不存在时返回未就绪的空榜单；
+- 单份榜单刷新失败不影响其他榜单：回退上一份可用缓存并标记 `stale`；整轮全部失败不记为成功日期，按 30 分钟冷却重试，当天最多尝试 3 次。
 
 ## 内容审核
 
@@ -126,6 +137,8 @@ docker compose logs -f
 | 位置 | 用途 |
 | --- | --- |
 | `data/state.json` `reports.json` | 镜像状态与上报记录 |
+| `trending-week.json` `trending-zh.json` `trending-all.json` | 热榜缓存（每日 07:00 刷新） |
+| `trending-schedule.json` | 热榜每日调度状态：最近一次成功调度的东八区自然日与尝试次数 |
 | `seed/` | 随仓库提交的基线数据，首次启动导入 |
 | `backups/latest.json` | 最近一次线上快照，用于重建 |
 | `backups/cloud-export-*/` | 迁移期导出的原始数据快照 |
@@ -153,8 +166,10 @@ npm run rebuild         # restore 后立即启动
 | `PROXY_RETRY` | 2 | 单次请求可额外尝试的镜像数 |
 | `PROXY_CIRCUIT_FAILURES` / `PROXY_CIRCUIT_COOLDOWN_MS` | 2 / 60000 | 熔断阈值与初始冷却（指数退避） |
 | `ROUND_INTERVAL_MS` / `FULL_INTERVAL_MS` | 60000 / 3600000 | 抽样间隔 / 完整覆盖期望周期 |
+| `MANUAL_RETEST_COOLDOWN_MS` | 3600000 | 已剔除镜像手动重新测试冷却（每镜像每小时一次） |
 | `MODERATION_EXTRA_TERMS` | 空 | 追加审核词条，逗号分隔 |
 | `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=` |
+| `TRENDING_CHECK_MS` | 600000 | 热榜每日调度检查间隔（每天 07:00 主定时 + 周期检查补跑） |
 
 ## 目录结构
 
@@ -177,7 +192,7 @@ Dockerfile / docker-compose.yml
 npm test
 ```
 
-当前 **68 条**用例全部通过，覆盖镜像类型判定、上报审核、分享码透传、路由鉴权、备份恢复往返等。
+当前 **118 条**用例全部通过，覆盖镜像类型判定、上报审核、已剔除镜像重新测试、分享码透传、路由鉴权、备份恢复往返、热榜每日 07:00 调度与东八区去重等。
 
 一键部署脚本的实测结论（Node 22.23.4 / Windows + Linux shell）：
 
@@ -222,17 +237,15 @@ location / {
 
 ## 许可证
 
-本项目采用 **PolyForm Noncommercial License 1.0.0**（非商业许可），全文见 [`LICENSE.md`](LICENSE.md)。
+本项目采用自定义 **MIT-NC + No Anthropic** 许可：仅允许非商业用途，并明确排除 Anthropic 及其关联方，全文见 [`LICENSE.md`](LICENSE.md)。该组合许可不是标准 SPDX 标识，也不是 OSI 批准的开源许可证。
 
 要点（非正式摘要，以 LICENSE 原文为准）：
 
 | 允许 | 不允许 |
 | --- | --- |
-| 个人学习、研究、实验、爱好项目使用 | 任何以商业获利为目的的使用 |
-| 慈善、教育、公共研究、公共安全与卫生、环保、政府机构使用 | 将本项目或其衍生作品用于付费产品、SaaS 收费服务、商业外包交付 |
-| 阅读、修改源码并自行部署 | 未按 `Required Notice` 保留版权与许可声明 |
+| 非商业目的下阅读、修改、复制及分发源码或衍生作品 | 未经单独书面授权的任何商业用途 |
+| 非商业研究、学习及个人使用 | Anthropic、其关联方及代表其行事的人员、爬虫或系统使用本项目 |
+| 在副本和实质性部分保留版权与许可声明 | 删除或更改版权与许可声明 |
 
-教育机构、公益组织与政府机构的使用属于许可范围，与经费来源无关。
-
-**商业使用需事先取得著作权人的书面授权**；如需商业授权、定制开发或去掉非商业限制，请通过项目仓库 Issue 或站点「意见反馈」中的公众号联系作者。
+**商业使用需事先取得著作权人的书面授权**；如需商业授权，请通过项目仓库 Issue 或站点「意见反馈」中的公众号联系作者。
 

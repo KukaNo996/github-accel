@@ -81,12 +81,12 @@ function probeOf(host) {
 }
 
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms = 2000) {
   const el = $('#toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 async function copy(text, okMsg = '已复制') {
@@ -224,7 +224,7 @@ function switchView(view) {
   window.scrollTo({ top: 0, behavior: 'auto' });
   if (view === 'rank' && !rankLoaded[rankTab]) {
     rankLoaded[rankTab] = true;
-    loadRank(rankTab, 1, false);
+    loadRank(rankTab, 1);
   }
   if (view === 'report') {
     loadQuota();
@@ -825,6 +825,60 @@ function maxSpeed() {
   return Math.max(m, 2 * 1048576);
 }
 
+/* ================= 已剔除镜像重新测试 ================= */
+const retestBusy = new Set();
+let sheetHost = null;
+
+function retestCooldownMs() {
+  const v = S.data && S.data.manualRetestCooldownMs;
+  return Number.isFinite(v) && v > 0 ? v : 60 * 60 * 1000;
+}
+
+function retestWaitMs(h) {
+  if (!h || h.status !== 'removed' || !h.lastManualRetestAt) return 0;
+  const last = new Date(h.lastManualRetestAt).getTime();
+  if (!last) return 0;
+  return Math.max(0, last + retestCooldownMs() - Date.now());
+}
+
+function fmtRetestWait(ms) {
+  const min = Math.max(1, Math.ceil(ms / 60000));
+  if (min >= 60) {
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
+  }
+  return `${min} 分钟`;
+}
+
+function fmtRetestWaitShort(ms) {
+  const min = Math.max(1, Math.ceil(ms / 60000));
+  return min >= 60 ? `${Math.ceil(min / 60)}小时` : `${min}分`;
+}
+
+function retestButtonState(h) {
+  if (retestBusy.has(h.host)) {
+    return { busy: true, waitMs: 0, disabled: true, text: '测试中…', title: '正在重新测试' };
+  }
+  const waitMs = retestWaitMs(h);
+  if (waitMs > 0) {
+    return {
+      busy: false,
+      waitMs,
+      disabled: true,
+      text: `重新测试 · ${fmtRetestWaitShort(waitMs)}`,
+      title: `冷却中，约 ${fmtRetestWait(waitMs)}后可再次重新测试`,
+    };
+  }
+  return {
+    busy: false,
+    waitMs: 0,
+    disabled: false,
+    text: '重新测试',
+    title: '完整检测该镜像，合格后自动重新收录（每镜像每小时一次）',
+  };
+}
+
 function renderMirrors() {
   const list = filteredHosts();
   const el = $('#mirrorList');
@@ -842,6 +896,7 @@ function renderMirrors() {
       const sp = fmtSpeed(h.speedBps);
       const pct = Math.max(2, Math.min(100, ((h.speedBps || 0) / top) * 100));
       const removed = h.status === 'removed';
+      const rs = removed ? retestButtonState(h) : null;
       return `
       <article class="mirror" data-host="${esc(h.host)}" data-status="${h.status}" style="animation-delay:${Math.min(i * 30, 240)}ms">
         <div class="m-head">
@@ -870,7 +925,8 @@ function renderMirrors() {
           <div class="m-actions">
             ${
               removed
-                ? `<button class="act" data-act="detail">详情</button>`
+                ? `<button class="act primary" data-act="retest"${rs.disabled ? ' disabled' : ''} title="${esc(rs.title)}">${rs.text}</button>
+                   <button class="act" data-act="detail">详情</button>`
                 : h.kind === 'portal'
                 ? `<button class="act primary" data-act="open">打开站点</button>
                    <button class="act" data-act="detail">详情</button>`
@@ -894,6 +950,7 @@ function renderMirrors() {
       if (act === 'pin') togglePin(host);
       else if (act === 'copy') copy(h.baseUrl, '已复制加速前缀');
       else if (act === 'test') runSpeedTest(host, btn);
+      else if (act === 'retest') runRetest(host, btn);
       else if (act === 'open') window.open(h.baseUrl, '_blank', 'noopener');
       else openSheet(h);
     });
@@ -920,6 +977,77 @@ async function runSpeedTest(host, btn) {
       btn.disabled = false;
       btn.textContent = label;
     }
+  }
+}
+
+/* ================= 已剔除镜像重新测试 ================= */
+async function runRetest(host, btn) {
+  if (retestBusy.has(host)) return;
+  const h = S.data && S.data.hosts.find((x) => x.host === host);
+  if (!h || h.status !== 'removed') {
+    toast('该镜像当前不是已剔除状态');
+    return;
+  }
+
+  retestBusy.add(host);
+  renderMirrors();
+  if (btn && btn.isConnected) {
+    btn.disabled = true;
+    btn.textContent = '测试中…';
+  }
+  if (sheetHost === host) {
+    const shBtn = $('#shRetest');
+    if (shBtn) {
+      shBtn.disabled = true;
+      shBtn.textContent = '测试中…';
+    }
+  }
+
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 120000);
+  let j = null;
+  let httpOk = false;
+  try {
+    const res = await fetch('/api/host/retest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host }),
+      signal: ctl.signal,
+    });
+    httpOk = res.ok;
+    j = await res.json().catch(() => null);
+  } catch (e) {
+    const aborted = e && e.name === 'AbortError';
+    toast(aborted ? '重新测试超时，结果稍后可在列表中查看' : '重新测试请求失败，请稍后重试', 4000);
+  } finally {
+    clearTimeout(timer);
+    retestBusy.delete(host);
+  }
+
+  if (j) {
+    if (httpOk && j.ok) {
+      toast(
+        `${host}：${j.message || '重新测试通过，已重新收录'}${j.speedBps ? '（' + speedText(j.speedBps) + '）' : ''}`,
+        4000
+      );
+    } else if (j.reason === 'failed') {
+      toast(`${host}：${j.error || '重新测试未通过'}`, 4000);
+    } else if (j.reason === 'cooldown') {
+      toast(`${host}：重新测试冷却中，约 ${fmtRetestWait(j.waitMs || retestWaitMs(h))}后可再次触发`, 4000);
+    } else if (j.reason === 'busy') {
+      toast('该镜像正在重新测试中，请稍候', 3000);
+    } else {
+      toast(j.error || '重新测试失败', 4000);
+    }
+  }
+
+  await loadState(true);
+
+  // 抽屉打开且测的是同一镜像：用最新状态刷新抽屉内容
+  if (sheetHost === host && !$('#sheet').hidden) {
+    const updated = S.data && S.data.hosts.find((x) => x.host === host);
+    if (updated) openSheet(updated);
+    else closeSheet();
   }
 }
 
@@ -1055,8 +1183,10 @@ async function openSheet(h) {
   const sheet = $('#sheet');
   mask.hidden = false;
   sheet.hidden = false;
+  sheetHost = h.host;
 
   const sp = fmtSpeed(h.speedBps);
+  const rs = h.status === 'removed' ? retestButtonState(h) : null;
   $('#sheetBody').innerHTML = `
     <div class="sh-title"><span class="dot" data-s="${h.status}"></span>${esc(h.host)}</div>
     <div class="sh-sub">${esc(h.name || '')} · ${h.webOk ? '支持网页加速' : '文件下载加速'}</div>
@@ -1081,7 +1211,15 @@ async function openSheet(h) {
       <button class="act" id="shCopy">${h.kind === 'portal' ? '复制站点地址' : '复制前缀'}</button>
       ${h.kind === 'portal' ? '<button class="act" id="shOpenSite">打开站点</button>' : ''}
       ${h.webOk ? '<button class="act" id="shOpen">打开网页</button>' : ''}
-      ${h.status !== 'removed' && h.kind !== 'portal' ? '<button class="btn-primary" id="shTest">立即测速</button>' : ''}
+      ${
+        h.status === 'removed'
+          ? `<button class="btn-primary" id="shRetest"${rs.disabled ? ' disabled' : ''} title="${esc(rs.title)}">${
+              rs.busy ? '测试中…' : rs.waitMs > 0 ? `重新测试（还需 ${fmtRetestWait(rs.waitMs)}）` : '重新测试'
+            }</button>`
+          : h.kind !== 'portal'
+          ? '<button class="btn-primary" id="shTest">立即测速</button>'
+          : ''
+      }
     </div>`;
 
   $('#shCopy').addEventListener('click', () => copy(h.baseUrl, '已复制'));
@@ -1094,6 +1232,8 @@ async function openSheet(h) {
     );
   const tBtn = $('#shTest');
   if (tBtn) tBtn.addEventListener('click', () => runSpeedTest(h.host, tBtn));
+  const rBtn = $('#shRetest');
+  if (rBtn) rBtn.addEventListener('click', () => runRetest(h.host, rBtn));
 
   // 历史柱状
   try {
@@ -1121,6 +1261,7 @@ async function openSheet(h) {
 function closeSheet() {
   $('#sheetMask').hidden = true;
   $('#sheet').hidden = true;
+  sheetHost = null;
 }
 $('#sheetMask').addEventListener('click', closeSheet);
 document.addEventListener('keydown', (e) => {
@@ -1832,10 +1973,9 @@ function sameRankSnapshot(a, b) {
   return ai[0].fullName === bi[0].fullName && ai[ai.length - 1].fullName === bi[bi.length - 1].fullName;
 }
 
-/** 拉取某一页；force 时跳过本地缓存 */
-async function loadRank(tab, page, force) {
+/** 拉取某一页：只读服务端缓存，不会触发 GitHub 抓取（榜单每天 07:00 自动刷新） */
+async function loadRank(tab, page) {
   const listEl = $('#rankList');
-  const btn = $('#rankRefresh');
   if (!listEl) return;
 
   const p = Math.max(1, page || rankPage[tab] || 1);
@@ -1846,7 +1986,7 @@ async function loadRank(tab, page, force) {
 
   let painted = false;
   let cachedData = null;
-  if (!force && p === 1) {
+  if (p === 1) {
     try {
       const ls = localStorage.getItem(rankKey(tab));
       if (ls) {
@@ -1865,20 +2005,15 @@ async function loadRank(tab, page, force) {
     $('#rankPager').hidden = true;
   }
 
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '加载中…';
-  }
-
   try {
-    const qs = `type=${tab}&page=${p}&pageSize=${PAGE_SIZE}${force ? '&refresh=1' : ''}`;
+    const qs = `type=${tab}&page=${p}&pageSize=${PAGE_SIZE}`;
     const r = await fetch('/api/trending?' + qs, { cache: 'no-store' });
     const j = await r.json();
 
     if (!j || !j.ok) {
       if (!painted) {
         listEl.innerHTML = `<div class="err-box"><b>榜单获取失败</b><br>${esc((j && j.error) || '未知错误')}<br>
-          <span style="font-size:12px;opacity:.85">可能是 GitHub 接口限流，稍后点「刷新」重试。</span></div>`;
+          <span style="font-size:12px;opacity:.85">热榜每天 07:00（北京时间）自动更新，请稍后再来查看。</span></div>`;
       }
       return;
     }
@@ -1891,15 +2026,10 @@ async function loadRank(tab, page, force) {
       }
     }
     // 与缓存等价就不再重绘，避免同一份内容被整体替换两次。
-    if (!force && painted && sameRankSnapshot(cachedData, j.data)) return;
+    if (painted && sameRankSnapshot(cachedData, j.data)) return;
     renderRank(j.data, j, tab);
   } catch (e) {
     if (!painted) listEl.innerHTML = `<div class="err-box"><b>网络异常</b><br>${esc(e.message)}</div>`;
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = '刷新';
-    }
   }
 }
 
@@ -1989,23 +2119,21 @@ $$('#rankSeg .seg-btn').forEach((b) =>
   b.addEventListener('click', () => {
     rankTab = b.dataset.rank;
     $$('#rankSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-    loadRank(rankTab, 1, false);
+    loadRank(rankTab, 1);
   })
 );
 
 $('#rankPrev').addEventListener('click', () => {
   if (rankPage[rankTab] > 1) {
-    loadRank(rankTab, rankPage[rankTab] - 1, false);
+    loadRank(rankTab, rankPage[rankTab] - 1);
     $('#rankList').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 });
 
 $('#rankNext').addEventListener('click', () => {
-  loadRank(rankTab, rankPage[rankTab] + 1, false);
+  loadRank(rankTab, rankPage[rankTab] + 1);
   $('#rankList').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
-
-$('#rankRefresh').addEventListener('click', () => loadRank(rankTab, rankPage[rankTab], true));
 
 /* ================= 服务状态 ================= */
 let statusView = 'hour'; // 'hour' 按小时 | 'day' 按天

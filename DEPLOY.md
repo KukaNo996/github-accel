@@ -80,6 +80,7 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 | `BACKUP_GIT_TOKEN` | 空 | Gitee 私人令牌；**不配则无法推送** |
 | `BACKUP_GIT_BRANCH` | master | 同步分支（Gitee 默认 master） |
 | `BACKUP_GIT_DIR` | `~/.github-accel-backup-git` | 同步用的本地工作副本 |
+| `TRENDING_CHECK_MS` | 600000 | 热榜每日调度检查间隔；启动补跑与周期检查均按东八区自然日去重 |
 | `PROXY_TOKEN` 等 | 空 | 统一代理鉴权与限流，见 `docs/PROXY-ROUTER.md` |
 
 ### 每小时同步到 Gitee
@@ -107,6 +108,15 @@ node scripts/backup-daily.js --info     # 只查看状态
 单份全量快照含节点全量状态、上报记录与各数据文件原文（可逐字节还原）；
 `index.json` 里每份都带相对上一份的 `added / removed / changed` 节点清单与新增上报条数。
 
+### 热榜调度
+
+热榜（`week` 本周增长 / `zh` 中文热榜 / `all` 高星总榜）每天**北京时间 07:00** 自动刷新一次：
+
+- 三份榜单按 `week → zh → all` 顺序抓取，同一时刻只允许一个刷新任务，避免并发触发 GitHub 限流；
+- 页面与 `GET /api/trending` 只读缓存，**不支持手动刷新**（`refresh=1` 已移除），任何 HTTP 请求都不会触发 GitHub API 调用；
+- 托管沙箱在 07:00 未运行（零访问被回收）时，启动后或下一次周期检查会补跑当天这一轮；
+- 最近一次成功调度的东八区自然日持久化在 `DATA_DIR/trending-schedule.json`，同一天内多次重启或定时器抖动不会重复抓取；
+- 单份榜单失败回退旧缓存并标记 `stale`，不影响其他榜单与进程；整轮全部失败时 30 分钟后重试，当天最多 3 次。
 
 ### 精简快照（长期兜底）
 

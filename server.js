@@ -27,6 +27,7 @@ const webproxy = require('./lib/webproxy');
 const proxyRouter = require('./lib/proxy-router');
 const appdb = require('./lib/appdb');
 const trending = require('./lib/trending');
+const trendingScheduler = require('./lib/trending-scheduler');
 const statusLib = require('./lib/status');
 const reports = require('./lib/reports');
 const subscriptions = require('./lib/subscriptions');
@@ -364,6 +365,29 @@ async function handleApi(req, res, url) {
     return sendJson(res, r.started ? 202 : 429, r);
   }
 
+  // 已剔除镜像手动重新测试：每镜像每小时仅允许触发一次（服务端持久化冷却）
+  if (route === '/api/host/retest' && req.method === 'POST') {
+    const raw = await readBody(req, 2048);
+    let body = {};
+    try {
+      body = JSON.parse(raw || '{}');
+    } catch {
+      body = {};
+    }
+    const host = String(body.host || '').trim().toLowerCase();
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) {
+      return sendJson(res, 400, { ok: false, reason: 'invalid_host', error: 'invalid host' });
+    }
+    const r = await engine.retestRemovedHost(host);
+    if (r.ok) return sendJson(res, 200, r);
+    if (r.reason === 'not_found') return sendJson(res, 404, r);
+    if (r.reason === 'not_removed') return sendJson(res, 409, r);
+    if (r.reason === 'busy') return sendJson(res, 409, r);
+    if (r.reason === 'cooldown') return sendJson(res, 429, r);
+    // 重新测试未通过：请求已完成，返回 200 + ok:false 及原因
+    return sendJson(res, 200, r);
+  }
+
   if (route === '/api/speed' && req.method === 'GET') {
     const host = String(url.searchParams.get('host') || '').toLowerCase();
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) {
@@ -518,13 +542,13 @@ async function handleApi(req, res, url) {
   }
 
   if (route === '/api/trending' && req.method === 'GET') {
-    const force = url.searchParams.get('refresh') === '1';
+    // 只读缓存：热榜由每日 07:00 调度器刷新，任何请求参数都不能触发 GitHub 抓取
     const rawType = url.searchParams.get('type');
     const type = rawType === 'all' || rawType === 'zh' ? rawType : 'week';
     const pageSize = Math.max(1, Math.min(Number(url.searchParams.get('pageSize') || 10), 50));
     const asked = Math.max(1, Math.min(Number(url.searchParams.get('page') || 1), 1000));
 
-    const r = await trending.get(type, { force });
+    const r = await trending.get(type);
     if (!r.ok) return sendJson(res, 502, r, 'no-store');
 
     const all = (r.data && r.data.items) || [];
@@ -824,8 +848,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.keepAliveTimeout = 65_000;
-// 高星榜全量重建含 5 页搜索，实测约 90 秒；请求头超时必须覆盖该耗时，
-// 否则手动刷新会在构建完成前被服务端断开。
+// 热榜构建已移出请求路径（由每日调度器在后台执行），这里只保留较宽的请求头超时
+// 以兼容仓库文件等长耗时请求。
 server.headersTimeout = 150_000;
 
 server.listen(config.port, '0.0.0.0', () => {
@@ -833,20 +857,9 @@ server.listen(config.port, '0.0.0.0', () => {
   engine.start();
   trending.restore();
 
-  // 榜单：启动后预热两份缓存，之后按各自 TTL 刷新
-  setTimeout(() => {
-    trending.get('week').catch((e) => console.warn('[trending] 周榜生成失败:', e.message));
-  }, 20_000).unref?.();
-  setTimeout(() => {
-    trending.get('all').catch((e) => console.warn('[trending] 高星榜生成失败:', e.message));
-  }, 40_000).unref?.();
-
-  setInterval(() => {
-    trending.get('week').catch(() => {});
-  }, 2 * 60 * 60 * 1000).unref?.();
-  setInterval(() => {
-    trending.get('all').catch(() => {});
-  }, 12 * 60 * 60 * 1000).unref?.();
+  // 热榜：每天北京时间 07:00 由调度器依次刷新 week/zh/all；
+  // 错过的 07:00（进程未运行）在启动或下一次检查时按东八区自然日补跑，当天去重。
+  trendingScheduler.start();
 
   // 每日全量备份：启动即补一次，之后每 10 分钟检查是否满 24 小时
   backupjob.start();

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "GitHub 加速镜像导航与可用性监测",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "SEE LICENSE IN LICENSE.md",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
