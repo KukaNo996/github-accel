@@ -950,6 +950,22 @@
   </div>
 </div>
 
+<!-- 限流 / 短时封禁提示 -->
+<div class="ratelimit-mask" id="rateLimitMask" hidden>
+  <div class="ratelimit-card" role="alertdialog" aria-modal="true" aria-labelledby="rateLimitTitle" aria-describedby="rateLimitDesc" tabindex="-1">
+    <button class="reward-close" id="rateLimitClose" type="button" aria-label="关闭限流提示">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="ratelimit-ico" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 4l9 16H3L12 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </div>
+    <h2 id="rateLimitTitle">请求过于频繁</h2>
+    <p id="rateLimitDesc">下载/加速请求过于频繁，请稍后重试。</p>
+    <p class="ratelimit-count" id="rateLimitCount"></p>
+    <button class="btn-primary" id="rateLimitOk" type="button">知道了</button>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <footer class="site-foot">

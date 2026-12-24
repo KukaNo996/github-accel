@@ -82,6 +82,7 @@ npm run restore           # 把 backups/latest.json 写入 seed/，随后重新�
 | `BACKUP_GIT_DIR` | `~/.github-accel-backup-git` | 同步用的本地工作副本 |
 | `TRENDING_CHECK_MS` | 600000 | 热榜每日调度检查间隔；启动补跑与周期检查均按东八区自然日去重 |
 | `PROXY_TOKEN` 等 | 空 | 统一代理鉴权与限流，见 `docs/PROXY-ROUTER.md` |
+| `PROXY_DEVICE_RATE_LIMIT` / `PROXY_DEVICE_BLOCK_MS` 等 | 30 / 300000 | 下载/加速入口按设备指纹每分钟限流、违规封禁与自动解封，详见 `docs/PROXY-ROUTER.md` |
 
 ### 每小时同步到 Gitee
 
@@ -116,7 +117,8 @@ node scripts/backup-daily.js --info     # 只查看状态
 - 页面与 `GET /api/trending` 只读缓存，**不支持手动刷新**（`refresh=1` 已移除），任何 HTTP 请求都不会触发 GitHub API 调用；
 - 托管沙箱在 07:00 未运行（零访问被回收）时，启动后或下一次周期检查会补跑当天这一轮；
 - 最近一次成功调度的东八区自然日持久化在 `DATA_DIR/trending-schedule.json`，同一天内多次重启或定时器抖动不会重复抓取；
-- 单份榜单失败回退旧缓存并标记 `stale`，不影响其他榜单与进程；整轮全部失败时 30 分钟后重试，当天最多 3 次。
+- 单份榜单失败回退旧缓存并标记 `stale`，不影响其他榜单与进程；整轮全部失败时 30 分钟后重试，当天最多 3 次；
+- 强烈建议在 `.env` 或部署面板环境变量中配置 `GITHUB_TOKEN`（或 `GH_TOKEN`，只读令牌即可），否则 GitHub 搜索接口按出口 IP 匿名限流 60 次/小时，共享 IP 极易触发 403；修改后需重启进程生效。直连失败时会自动尝试多个健康镜像作为兜底（不支持 `api.github.com` 的镜像会被跳过并短期记住，令牌不会发给镜像）。
 
 ### 精简快照（长期兜底）
 

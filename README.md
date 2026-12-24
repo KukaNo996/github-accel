@@ -121,6 +121,7 @@ docker compose logs -f
 - 按东八区自然日去重，最近一次成功调度日期持久化在数据目录的 `trending-schedule.json`，同一天多次重启或定时器抖动不会重复抓取 GitHub；
 - 页面与 `/api/trending` 只读缓存，**已移除手动刷新**；没有任何 HTTP 请求路径会触发 GitHub API 调用，缓存不存在时返回未就绪的空榜单；
 - 单份榜单刷新失败不影响其他榜单：回退上一份可用缓存并标记 `stale`；整轮全部失败不记为成功日期，按 30 分钟冷却重试，当天最多尝试 3 次。
+- GitHub 搜索接口匿名限流为 60 次/小时/IP（共享出口 IP 很容易打满）：强烈建议配置 `GITHUB_TOKEN`（或 `GH_TOKEN`，只读令牌即可，无需任何 scope），配置后按 30 次/分钟配额访问；直连失败时会依次尝试多个健康镜像（自动跳过不支持 `api.github.com` 的镜像），镜像请求不会携带令牌。
 
 ## 内容审核
 
@@ -163,6 +164,9 @@ npm run rebuild         # restore 后立即启动
 | `PROXY_ENABLED` | 1 | 是否启用统一路由 |
 | `PROXY_ALLOW_IPS` | 空 | 来源 IP 白名单，支持 `10.` 前缀与 `10.*` |
 | `PROXY_RATE_LIMIT` | 120 | 单 IP 每分钟请求上限，0 为不限 |
+| `PROXY_DEVICE_RATE_LIMIT` | 30 | 下载/加速入口按设备指纹每分钟上限，0 关闭（保留 IP 兜底） |
+| `PROXY_DEVICE_BLOCK_VIOLATIONS` / `PROXY_DEVICE_VIOLATION_WINDOW_MS` | 3 / 60000 | 违规窗口内触发限流次数达到阈值后封禁设备 |
+| `PROXY_DEVICE_BLOCK_MS` | 300000 | 设备封禁时长（毫秒），默认 5 分钟，到期自动解封 |
 | `PROXY_RETRY` | 2 | 单次请求可额外尝试的镜像数 |
 | `PROXY_CIRCUIT_FAILURES` / `PROXY_CIRCUIT_COOLDOWN_MS` | 2 / 60000 | 熔断阈值与初始冷却（指数退避） |
 | `ROUND_INTERVAL_MS` / `FULL_INTERVAL_MS` | 60000 / 3600000 | 抽样间隔 / 完整覆盖期望周期 |
@@ -170,6 +174,7 @@ npm run rebuild         # restore 后立即启动
 | `MODERATION_EXTRA_TERMS` | 空 | 追加审核词条，逗号分隔 |
 | `BACKUP_TOKEN` | 空 | 设置后 `/api/admin/export` 需带 `?token=` |
 | `TRENDING_CHECK_MS` | 600000 | 热榜每日调度检查间隔（每天 07:00 主定时 + 周期检查补跑） |
+| `GITHUB_TOKEN` / `GH_TOKEN` | 空 | 热榜 GitHub 搜索令牌（只读即可，强烈建议配置以避开匿名 60 次/小时限流） |
 
 ## 目录结构
 

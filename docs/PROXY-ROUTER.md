@@ -92,7 +92,7 @@ curl -H "Authorization: Bearer $PROXY_TOKEN" "http://localhost:12339/proxy?u=htt
 | `401` | 令牌缺失或错误 |
 | `403` | 来源 IP 不在白名单 |
 | `405` | 非 GET/HEAD，或网页请求使用 HEAD |
-| `429` | 单 IP 超过每分钟限额 |
+| `429` | 设备指纹每分钟超限/短时封禁，或单 IP 超过每分钟限额 |
 | `502` | 所有候选镜像均失败 |
 | `503` | 代理路由被禁用 |
 
@@ -144,7 +144,8 @@ curl -H "Authorization: Bearer $PROXY_TOKEN" "http://localhost:12339/proxy?u=htt
 
 1. **令牌**：设置 `PROXY_TOKEN` 后，支持 `?token=`、`X-Proxy-Token`、`Authorization: Bearer` 三种传递方式，比较使用常量时间算法。
 2. **IP 白名单**：`PROXY_ALLOW_IPS=10.,192.168.1.5,172.16.*`，支持精确 IP、`10.` 前缀与 `172.16.*` 通配。
-3. **速率限制**：`PROXY_RATE_LIMIT` 为单 IP 每分钟请求上限，`0` 表示关闭。
+3. **速率限制**：`PROXY_RATE_LIMIT` 为单 IP 每分钟请求上限，`0` 表示关闭；`PROXY_DEVICE_RATE_LIMIT` 为下载/加速入口（`/proxy`、`/web`、`/api/repo/download`）按设备指纹每分钟请求上限，默认 `30`，`0` 表示关闭设备限流并保留 IP 兜底。
+4. **设备指纹与短时封禁**：前端由 localStorage 随机种子 + 浏览器特征哈希生成稳定设备 ID（仅传最终哈希，经 `X-Device-Id` 请求头或 `did` 查询参数传递）；服务端优先使用 HttpOnly 签名 cookie `gha_did` 绑定设备，取不到或 cookie 被篡改时降级为 IP + UA 哈希。同一设备在 `PROXY_DEVICE_VIOLATION_WINDOW_MS`（默认 60 秒）内累计触发 `PROXY_DEVICE_BLOCK_VIOLATIONS`（默认 3 次）次限流后，封禁 `PROXY_DEVICE_BLOCK_MS`（默认 5 分钟），封禁期内所有下载/加速请求返回 `429`（带 `Retry-After`、`code=DEVICE_RATE_LIMITED/DEVICE_BLOCKED` 与剩余秒数 `retryAfterSec`），到期自动解封。`/api/proxy/guard` 只读预检当前设备状态，不消耗额度，供前端点击前展示提示；普通页面、状态与监控接口不参与设备限流。
 
 管理接口 `/api/proxy/logs` 复用同一套鉴权；`/api/proxy/stats` 与 `/api/proxy/health` 为只读监控接口，默认开放。
 
@@ -166,6 +167,10 @@ curl -H "Authorization: Bearer $PROXY_TOKEN" "http://localhost:12339/proxy?u=htt
 | `PROXY_TOKEN` | 空 | 访问令牌，空表示不校验 |
 | `PROXY_ALLOW_IPS` | 空 | 来源 IP 白名单，逗号分隔 |
 | `PROXY_RATE_LIMIT` | `120` | 单 IP 每分钟上限，`0` 关闭 |
+| `PROXY_DEVICE_RATE_LIMIT` | `30` | 设备指纹每分钟下载/加速上限，`0` 关闭设备限流 |
+| `PROXY_DEVICE_BLOCK_VIOLATIONS` | `3` | 违规窗口内触发限流多少次后封禁 |
+| `PROXY_DEVICE_VIOLATION_WINDOW_MS` | `60000` | 违规次数统计窗口（毫秒） |
+| `PROXY_DEVICE_BLOCK_MS` | `300000` | 设备封禁时长（毫秒），到期自动解封 |
 | `PROXY_RETRY` | `2` | 失败后额外尝试的镜像数（0–5） |
 | `PROXY_WEB_TIMEOUT_MS` | `15000` | 网页抓取超时 |
 | `PROXY_STREAM_TIMEOUT_MS` | `20000` | 流式下载连接超时 |

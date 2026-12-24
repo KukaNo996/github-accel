@@ -89,6 +89,261 @@ function toast(msg, ms = 2000) {
   toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
+/* ================= 设备指纹与限流提示 ================= */
+const DEVICE_KEY = 'gha-device-id-v1';
+let cachedDeviceId = '';
+
+function hash32(str, seed) {
+  let h1 = seed >>> 0;
+  let h2 = (0x9e3779b9 ^ seed) >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
+    h2 ^= h2 >>> 13;
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+function deviceSeed() {
+  let seed = '';
+  try {
+    seed = localStorage.getItem(DEVICE_KEY) || '';
+  } catch {
+    /* 隐私模式可能不可读 */
+  }
+  if (!/^[a-f0-9]{32}$/i.test(seed)) {
+    try {
+      const buf = new Uint8Array(16);
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+      else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
+      seed = Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(DEVICE_KEY, seed);
+    } catch {
+      seed = Math.random().toString(16).slice(2).padEnd(32, '0').slice(0, 32);
+    }
+  }
+  return seed;
+}
+
+function canvasFingerprint() {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 180;
+    c.height = 40;
+    const ctx = c.getContext('2d');
+    if (!ctx) return '';
+    ctx.textBaseline = 'top';
+    ctx.font = '14px Arial';
+    ctx.fillStyle = '#f60';
+    ctx.fillRect(0, 0, 80, 20);
+    ctx.fillStyle = '#069';
+    ctx.fillText('GithubGo-device-fp', 2, 15);
+    ctx.strokeStyle = 'rgba(102,204,0,0.7)';
+    ctx.beginPath();
+    ctx.arc(40, 20, 12, 0, Math.PI * 2);
+    ctx.stroke();
+    return c.toDataURL();
+  } catch {
+    return '';
+  }
+}
+
+/** 稳定设备指纹：localStorage 随机种子 + 浏览器特征哈希；只上传最终哈希，不上传原始特征 */
+function getDeviceId() {
+  if (cachedDeviceId) return cachedDeviceId;
+  const scr = window.screen || {};
+  const nav = navigator || {};
+  let tz = '';
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    /* 忽略 */
+  }
+  const featureRaw = [
+    nav.userAgent || '',
+    nav.language || '',
+    Array.isArray(nav.languages) ? nav.languages.join(',') : '',
+    tz,
+    `${scr.width || 0}x${scr.height || 0}x${scr.colorDepth || 0}`,
+    String(window.devicePixelRatio || 1),
+    String(nav.hardwareConcurrency || 0),
+    String(nav.platform || ''),
+    String(new Date().getTimezoneOffset()),
+    canvasFingerprint(),
+  ].join('|');
+  const featureHash = hash32(featureRaw, 0x1234567);
+  cachedDeviceId = hash32(deviceSeed() + '|' + featureHash, 0x9e3779b9);
+  return cachedDeviceId;
+}
+
+function isSameOriginUrl(url) {
+  try {
+    return new URL(url, location.origin).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function isStationAccelUrl(url) {
+  try {
+    const u = new URL(url, location.origin);
+    if (u.origin !== location.origin) return false;
+    return /^\/(proxy|web|api\/repo\/download)(\/|\?|$)/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** 仅给站内下载/加速地址追加 did 参数；外部直链保持原样，不影响直接下载 */
+function withDeviceId(url) {
+  if (!isStationAccelUrl(url)) return url;
+  try {
+    const u = new URL(url, location.origin);
+    if (!u.searchParams.get('did')) u.searchParams.set('did', getDeviceId());
+    return u.origin === location.origin ? u.pathname + u.search + u.hash : u.toString();
+  } catch {
+    return url;
+  }
+}
+
+let rateLimitTimer = null;
+let rateLimitExpiresAt = 0;
+let rateLimitBlocked = false;
+
+function renderRateLimitNotice() {
+  const mask = $('#rateLimitMask');
+  if (!mask) return 0;
+  const left = Math.max(0, Math.ceil((rateLimitExpiresAt - Date.now()) / 1000));
+  const desc = $('#rateLimitDesc');
+  const count = $('#rateLimitCount');
+  if (desc) {
+    desc.textContent = rateLimitBlocked
+      ? `当前设备多次超出下载/加速请求限制，已被暂时限制，请 ${left} 秒后重试。`
+      : `下载/加速请求过于频繁，请 ${left} 秒后重试。`;
+  }
+  if (count) count.textContent = left > 0 ? `剩余等待时间：${left} 秒` : '限制已解除，可以重试';
+  return left;
+}
+
+function showRateLimitNotice(info = {}, res) {
+  const mask = $('#rateLimitMask');
+  if (!mask) {
+    toast(info.error || `请求过于频繁，请 ${Math.max(1, Number(info.retryAfterSec) || 60)} 秒后重试`, 5000);
+    return;
+  }
+  const headerRetry =
+    res && res.headers && typeof res.headers.get === 'function' ? res.headers.get('Retry-After') : '';
+  const retrySec = Math.max(1, Number(info.retryAfterSec || info.retryAfter || headerRetry || 60) || 60);
+  rateLimitBlocked = Boolean(info.blocked || info.code === 'DEVICE_BLOCKED');
+  rateLimitExpiresAt = Date.now() + retrySec * 1000;
+  const title = $('#rateLimitTitle');
+  if (title) title.textContent = rateLimitBlocked ? '访问已被暂时限制' : '请求过于频繁';
+  renderRateLimitNotice();
+  mask.hidden = false;
+  document.documentElement.classList.add('ratelimit-open');
+  clearInterval(rateLimitTimer);
+  rateLimitTimer = setInterval(() => {
+    const left = renderRateLimitNotice();
+    if (left <= 0) {
+      clearInterval(rateLimitTimer);
+      rateLimitTimer = null;
+      setTimeout(() => {
+        if (!mask.hidden && Date.now() >= rateLimitExpiresAt) closeRateLimitNotice();
+      }, 1400);
+    }
+  }, 1000);
+}
+
+function closeRateLimitNotice() {
+  const mask = $('#rateLimitMask');
+  if (mask) mask.hidden = true;
+  document.documentElement.classList.remove('ratelimit-open');
+  clearInterval(rateLimitTimer);
+  rateLimitTimer = null;
+}
+
+async function deviceFetch(url, opts = {}) {
+  const headers = new Headers(opts.headers || {});
+  if (isSameOriginUrl(url)) headers.set('X-Device-Id', getDeviceId());
+  const res = await fetch(url, { ...opts, headers });
+  if (res.status === 429) {
+    let body = {};
+    try {
+      body = await res.clone().json();
+    } catch {
+      /* 非 JSON 的 429 响应 */
+    }
+    showRateLimitNotice(body, res);
+  }
+  return res;
+}
+
+async function openStationLink(url) {
+  if (!isStationAccelUrl(url)) {
+    window.open(url, '_blank', 'noopener');
+    return;
+  }
+  if (rateLimitExpiresAt > Date.now() && rateLimitBlocked) {
+    showRateLimitNotice({
+      blocked: true,
+      code: 'DEVICE_BLOCKED',
+      retryAfterSec: Math.ceil((rateLimitExpiresAt - Date.now()) / 1000),
+    });
+    return;
+  }
+  const target = withDeviceId(url);
+  // 先同步开空白窗口保住用户手势，再预检限流状态；被限制则关闭窗口并弹出提示
+  let win = null;
+  try {
+    win = window.open('about:blank', '_blank');
+    if (win) win.opener = null;
+  } catch {
+    win = null;
+  }
+  let allowed = true;
+  let info = null;
+  try {
+    const g = await deviceFetch('/api/proxy/guard', { cache: 'no-store' });
+    const j = await g.json();
+    if (j && j.ok && j.allowed === false) {
+      allowed = false;
+      info = j;
+    }
+  } catch {
+    /* 预检失败时放行，由实际请求的 429 兜底 */
+  }
+  if (!allowed) {
+    if (win) {
+      try {
+        win.close();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    showRateLimitNotice(info || {});
+    return;
+  }
+  if (win) win.location.href = target;
+  else window.open(target, '_blank', 'noopener');
+}
+
+(function initRateLimitNotice() {
+  const mask = $('#rateLimitMask');
+  if (!mask) return;
+  const close = $('#rateLimitClose');
+  const ok = $('#rateLimitOk');
+  if (close) close.addEventListener('click', closeRateLimitNotice);
+  if (ok) ok.addEventListener('click', closeRateLimitNotice);
+  mask.addEventListener('click', (e) => {
+    if (e.target === mask) closeRateLimitNotice();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !mask.hidden) closeRateLimitNotice();
+  });
+})();
+
 async function copy(text, okMsg = '已复制') {
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -486,7 +741,7 @@ function rebuildProxyLinks() {
     const mode = a.dataset.mode || '';
     const target = a.dataset.target;
     const path = proxyGuidePath(target, mode);
-    a.setAttribute('href', path);
+    a.setAttribute('href', withDeviceId(path));
     // 展示用明文目标，便于阅读；实际链接保持 URL 编码，二者参数顺序一致
     a.textContent = signed ? path.split(encodeURIComponent(target)).join(target) : '登录后可查看专属地址';
   });
@@ -515,6 +770,14 @@ function rebuildProxyLinks() {
       const link = card && card.querySelector('.guide-code');
       const href = link && link.getAttribute('href');
       copy(href ? new URL(href, location.origin).toString() : fullUrl, '链接已复制');
+    });
+  });
+
+  // 站内 /proxy 指南链接点击前先预检设备限流，被封禁/超限时弹提示而不是直接打开 429 页面
+  $$('.guide-code[data-target]').forEach((a) => {
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      openStationLink(a.getAttribute('href') || proxyGuidePath(a.dataset.target, a.dataset.mode || ''));
     });
   });
 
@@ -1338,13 +1601,19 @@ function generate(urlOverride, opts = {}) {
           </div>
           <span class="g-speed">${speedText(h.speedBps)}</span>
           <button class="mini-btn" data-copy-url="${esc(full)}">复制</button>
-          <button class="mini-btn accent" data-open-url="${esc(actionUrl)}">${fileTarget ? '下载' : '打开'}</button>
+          <button class="mini-btn accent" data-open-url="${esc(withDeviceId(actionUrl))}">${fileTarget ? '下载' : '打开'}</button>
         </div>`;
       })
       .join('');
 
   $$('[data-copy-url]', box).forEach((b) => b.addEventListener('click', () => copy(b.dataset.copyUrl, '已复制加速链接')));
-  $$('[data-open-url]', box).forEach((b) => b.addEventListener('click', () => window.open(b.dataset.openUrl, '_blank', 'noopener')));
+  $$('[data-open-url]', box).forEach((b) =>
+    b.addEventListener('click', () => {
+      const u = b.dataset.openUrl;
+      if (isStationAccelUrl(u)) openStationLink(u);
+      else window.open(u, '_blank', 'noopener');
+    })
+  );
 
   if (relOn && !opts.fromAsset) loadReleases();
 
@@ -1449,6 +1718,11 @@ function downloadReleaseAsset(row) {
 
   row.classList.add('is-downloading');
   setTimeout(() => row.classList.remove('is-downloading'), 1200);
+
+  if (isStationAccelUrl(res.best)) {
+    openStationLink(res.best);
+    return;
+  }
 
   const win = window.open(res.best, '_blank');
   if (win) {
@@ -1582,11 +1856,15 @@ async function openRepo(raw) {
 /** 内嵌网页模式 */
 function loadWeb(full) {
   const target = 'https://github.com/' + full;
-  const src = proxyGuidePath(target);
+  const src = withDeviceId(proxyGuidePath(target));
 
   $('#webWrap').hidden = false;
   $('#repoState').hidden = true;
   $('#webOpen').href = src;
+  $('#webOpen').onclick = (e) => {
+    e.preventDefault();
+    openStationLink(src);
+  };
   // 网页加速占满视口，隐藏站点页脚，避免页脚紧贴 iframe 底部显得突兀
   document.documentElement.classList.add('web-mode');
 
@@ -1595,9 +1873,18 @@ function loadWeb(full) {
   $('#webFrame').src = src;
 
   // 先探一次，失败则自动降级到文件列表，避免用户对着空白 iframe
-  fetch(src + '&check=1', { cache: 'no-store' })
-    .then((r) => r.json())
+  deviceFetch(src + '&check=1', { cache: 'no-store' })
+    .then(async (r) => {
+      if (r.status === 429) {
+        // 限流提示已由 deviceFetch 弹出；暂停加载，不降级到文件模式
+        $('#webFrame').src = 'about:blank';
+        via.innerHTML = '<i class="live-dot"></i>访问过于频繁，已暂停加载';
+        return null;
+      }
+      return r.json();
+    })
     .then((j) => {
+      if (!j) return;
       if (j && j.ok) {
         via.innerHTML = `<i class="live-dot"></i>已转发 · ${j.via === 'direct' ? '直连 GitHub' : 'via ' + esc(j.via)}`;
       } else {
@@ -1713,7 +2000,7 @@ async function downloadRepoFile(meta, path, btn) {
       encodeURIComponent(meta.branch || 'main') +
       '&path=' +
       encodeURIComponent(path);
-    const r = await fetch(u, { cache: 'no-store' });
+    const r = await deviceFetch(u, { cache: 'no-store' });
     if (!r.ok) {
       let msg = '下载失败，请稍后重试';
       try {
@@ -1721,6 +2008,11 @@ async function downloadRepoFile(meta, path, btn) {
         msg = j.error || msg;
       } catch {
         /* 非 JSON 错误响应 */
+      }
+      if (r.status === 429) {
+        const err = new Error(msg);
+        err.limitShown = true;
+        throw err;
       }
       throw new Error(msg);
     }
@@ -1736,7 +2028,7 @@ async function downloadRepoFile(meta, path, btn) {
     setTimeout(() => URL.revokeObjectURL(obj), 5000);
     toast(`已下载 ${name}`);
   } catch (e) {
-    toast(e.message || '下载失败，请稍后重试');
+    if (!(e && e.limitShown)) toast(e.message || '下载失败，请稍后重试');
   } finally {
     if (btn) {
       btn.disabled = false;

@@ -276,6 +276,10 @@ async function handleApi(req, res, url) {
   if (route === '/api/proxy/stats' && req.method === 'GET') {
     return sendJson(res, 200, proxyRouter.stats(), 'no-store');
   }
+  // 仅查询设备限流状态，不消耗额度、不计入违规；前端点击站内下载/加速链接前预检
+  if (route === '/api/proxy/guard' && req.method === 'GET') {
+    return sendJson(res, 200, proxyRouter.peekDownloadLimit(req, url), 'no-store');
+  }
   if (route === '/api/proxy/health' && req.method === 'GET') {
     return sendJson(res, 200, proxyRouter.health(), 'no-store');
   }
@@ -461,6 +465,8 @@ async function handleApi(req, res, url) {
     const path = String(url.searchParams.get('path') || '');
     const branch = String(url.searchParams.get('branch') || '');
     if (!info || !path) return sendJson(res, 400, { ok: false, error: '参数不完整' });
+    const gate = proxyRouter.enforceDownloadLimit(req, res, url);
+    if (!gate.ok) return proxyRouter.sendRateLimited(res, gate);
     try {
       await repo.downloadFile(info.full, branch || 'main', path, res);
     } catch (e) {
