@@ -294,6 +294,13 @@ async function openStationLink(url) {
     return;
   }
   const target = withDeviceId(url);
+  // 预开窗口的初始地址是 about:blank，跳转必须用绝对地址，否则相对路径无法离开空白页
+  let absTarget = target;
+  try {
+    absTarget = new URL(target, location.origin).toString();
+  } catch {
+    /* 保留原值 */
+  }
   // 先同步开空白窗口保住用户手势，再预检限流状态；被限制则关闭窗口并弹出提示
   let win = null;
   try {
@@ -325,8 +332,18 @@ async function openStationLink(url) {
     showRateLimitNotice(info || {});
     return;
   }
-  if (win) win.location.href = target;
-  else window.open(target, '_blank', 'noopener');
+  if (win) {
+    try {
+      win.location.replace(absTarget);
+    } catch {
+      try {
+        win.close();
+      } catch {
+        /* 忽略 */
+      }
+      window.open(absTarget, '_blank', 'noopener');
+    }
+  } else window.open(absTarget, '_blank', 'noopener');
 }
 
 (function initRateLimitNotice() {
