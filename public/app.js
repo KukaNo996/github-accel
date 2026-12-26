@@ -280,6 +280,44 @@ async function deviceFetch(url, opts = {}) {
   return res;
 }
 
+/**
+ * 新窗口加载过渡文档：直接写进 window.open('', '_blank') 的同源 about:blank。
+ * 零额外请求、零 history 记录；浏览器会一直显示这份文档，直到目标页面响应提交，
+ * 目标提交后旧文档随之销毁，无需定时器或 load 监听做清理。
+ * 不含任何用户可控字符串，只从 opener 读取白名单主题。
+ */
+function launchLoadingDocument() {
+  const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  return `<!DOCTYPE html>
+<html lang="zh-CN" data-theme="${theme}">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>正在打开目标页面 · Github Go加速导航</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950}
+html[data-theme="light"]{--bg:#ffffff;--card:#ffffff;--border:#d0d7de;--text:#1f2328;--muted:#59636e;--accent:#0969da;--ok:#1a7f37}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans","PingFang SC","Microsoft YaHei",Arial,sans-serif}
+.card{width:min(340px,100%);padding:26px 24px 22px;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:0 16px 40px rgba(1,4,9,.35);text-align:center}
+.brand{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text);font-size:13px;font-weight:650;margin-bottom:20px}
+.brand svg{width:22px;height:22px;flex:none}
+.row{display:flex;align-items:center;justify-content:center;gap:9px;font-size:14px;font-weight:600}
+.spinner{width:18px;height:18px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .75s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hint{margin:10px 0 0;font-size:12px;line-height:1.6;color:var(--muted)}
+.track{height:2px;margin-top:20px;border-radius:2px;background:var(--border);overflow:hidden}
+.track i{display:block;width:100%;height:100%;background:linear-gradient(90deg,transparent,var(--accent),var(--ok),transparent);background-size:200% 100%;animation:slide 1.4s linear infinite}
+@keyframes slide{0%{background-position:100% 0}100%{background-position:-100% 0}}
+@media (prefers-reduced-motion:reduce){.spinner{animation:none;border-color:var(--accent)}.track i{animation:none;background:var(--accent);opacity:.65}}
+</style></head>
+<body><div class="card">
+<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9.5 10v12" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".5"/><circle cx="9.5" cy="9.6" r="3.4" fill="#3fb950"/><circle cx="9.5" cy="22.4" r="3.4" fill="currentColor" opacity=".42"/><path d="M9.5 16h5.6" stroke="#3fb950" stroke-width="3" stroke-linecap="round"/><path d="M18.6 11.4l6 4.6-6 4.6z" fill="currentColor"/></svg>Github Go加速导航</div>
+<div class="row" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>正在打开目标页面</div>
+<p class="hint">加速通道正在连接，加载完成后会自动进入目标页面，请稍候…</p>
+<div class="track" aria-hidden="true"><i></i></div>
+</div></body></html>`;
+}
+
 async function openStationLink(url) {
   if (!isStationAccelUrl(url)) {
     window.open(url, '_blank', 'noopener');
@@ -294,29 +332,58 @@ async function openStationLink(url) {
     return;
   }
   const target = withDeviceId(url);
-  // 预开窗口的初始地址是 about:blank，跳转必须用绝对地址，否则相对路径无法离开空白页
   let absTarget = target;
   try {
     absTarget = new URL(target, location.origin).toString();
   } catch {
     /* 保留原值 */
   }
-  // 先同步开空白窗口保住用户手势，再预检限流状态；被限制则关闭窗口并弹出提示
+  // 同步开新窗口并写入加载态，再立即 replace 到目标地址（不留多余 history、不额外等待预检）。
+  // 目标页响应到达前浏览器持续显示加载态；响应提交后加载文档自动销毁。
   let win = null;
   try {
-    win = window.open('about:blank', '_blank');
-    if (win) win.opener = null;
+    win = window.open('', '_blank');
+    if (win) {
+      try {
+        win.document.open();
+        win.document.write(launchLoadingDocument());
+        win.document.close();
+        // 同源 about:blank 允许把地址栏同步成真实目标，避免加载期间显示站点首页地址；
+        // replaceState 不发起请求，随后 replace 也只保留一条 history 记录
+        try {
+          win.history.replaceState(null, '', absTarget);
+        } catch {
+          /* 浏览器不支持时由 location.replace 决定地址栏 */
+        }
+        win.opener = null;
+        win.location.replace(absTarget);
+      } catch {
+        // 过渡页写入或导航被浏览器策略阻止：关闭残窗并兜底直达目标
+        try {
+          win.close();
+        } catch {
+          /* 忽略 */
+        }
+        win = window.open(absTarget, '_blank', 'noopener');
+        if (win) win.opener = null;
+      }
+    }
   } catch {
     win = null;
   }
+  // 限流预检并行进行：命中限流时关闭刚打开的窗口并弹出提示；正常放行则不再干预
   let allowed = true;
   let info = null;
   try {
     const g = await deviceFetch('/api/proxy/guard', { cache: 'no-store' });
-    const j = await g.json();
-    if (j && j.ok && j.allowed === false) {
-      allowed = false;
-      info = j;
+    if (g.status === 429) {
+      allowed = false; // deviceFetch 已弹出限流提示
+    } else {
+      const j = await g.json();
+      if (j && j.ok && j.allowed === false) {
+        allowed = false;
+        info = j;
+      }
     }
   } catch {
     /* 预检失败时放行，由实际请求的 429 兜底 */
@@ -329,21 +396,8 @@ async function openStationLink(url) {
         /* 忽略 */
       }
     }
-    showRateLimitNotice(info || {});
-    return;
+    if (info) showRateLimitNotice(info);
   }
-  if (win) {
-    try {
-      win.location.replace(absTarget);
-    } catch {
-      try {
-        win.close();
-      } catch {
-        /* 忽略 */
-      }
-      window.open(absTarget, '_blank', 'noopener');
-    }
-  } else window.open(absTarget, '_blank', 'noopener');
 }
 
 (function initRateLimitNotice() {
