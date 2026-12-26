@@ -494,17 +494,17 @@ function switchView(view) {
     }
   }
   window.scrollTo({ top: 0, behavior: 'auto' });
-  if (view === 'rank' && !rankLoaded[rankTab]) {
-    rankLoaded[rankTab] = true;
+  if (view === 'rank' && !rankLoaded[rankTab] && !(rankInFlight && rankInFlight.tab === rankTab && rankInFlight.page === 1)) {
     loadRank(rankTab, 1);
   }
-  if (view === 'report') {
+  if (view === 'report' && changed) {
     loadQuota();
     loadReports();
   }
+  // 服务状态页没有自动刷新，重复点击当前导航时仍手动刷新一次
   if (view === 'status') loadStatus();
-  if (view === 'check') loadNcStats();
-  if (view === 'monitor') loadMonitor();
+  if (view === 'check' && changed) loadNcStats();
+  if (view === 'monitor' && changed) loadMonitor();
   syncMonitorTimer();
 }
 
@@ -660,7 +660,9 @@ function syncMonitorTimer() {
   stopMonitorTimer();
   const auto = $('#monAuto');
   if (S.view === 'monitor' && (!auto || auto.checked)) {
-    monTimer = setInterval(loadMonitor, 10000);
+    monTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadMonitor();
+    }, 10000);
   }
 }
 
@@ -833,17 +835,28 @@ function scheduleRetry() {
 }
 
 async function loadState(silent) {
+  if (document.visibilityState === 'hidden') return;
+  if (loadState.promise) return loadState.promise;
+
+  loadState.promise = (async () => {
+    try {
+      const res = await fetch('/api/state', { cache: 'no-store' });
+      if (res.status === 401) return; // 免登录部署下不会出现登录态，401 视为无数据而非离线
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      S.data = await res.json();
+      setOffline(false);
+      render();
+    } catch (e) {
+      setOffline(true);
+      scheduleRetry();
+      if (!silent) toast('暂时连不上服务器，正在重试…');
+    }
+  })();
+
   try {
-    const res = await fetch('/api/state', { cache: 'no-store' });
-    if (res.status === 401) return; // 免登录部署下不会出现登录态，401 视为无数据而非离线
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    S.data = await res.json();
-    setOffline(false);
-    render();
-  } catch (e) {
-    setOffline(true);
-    scheduleRetry();
-    if (!silent) toast('暂时连不上服务器，正在重试…');
+    return await loadState.promise;
+  } finally {
+    loadState.promise = null;
   }
 }
 
@@ -1639,12 +1652,20 @@ function generate(urlOverride, opts = {}) {
 
 /* ================= Releases 列表 ================= */
 let relOn = false;
+let releaseLoadSeq = 0;
+let releaseRenderTimer = null;
+let releaseLastRepo = '';
 
 $('#relSwitch').addEventListener('click', () => {
   relOn = !relOn;
   $('#relSwitch').setAttribute('aria-checked', relOn ? 'true' : 'false');
   if (relOn) loadReleases();
-  else $('#relList').hidden = true;
+  else {
+    releaseLoadSeq++;
+    releaseLastRepo = '';
+    clearTimeout(releaseRenderTimer);
+    $('#relList').hidden = true;
+  }
 });
 
 function repoFromInput() {
@@ -1661,20 +1682,25 @@ function repoFromInput() {
 }
 
 async function loadReleases() {
+  clearTimeout(releaseRenderTimer);
+  const seq = ++releaseLoadSeq;
   const box = $('#relList');
   const full = repoFromInput();
   box.hidden = false;
 
   if (!full) {
+    releaseLastRepo = '';
     box.innerHTML = '<div class="rel-empty">请先在输入框填写仓库地址，例如 <code>jqlang/jq</code></div>';
     return;
   }
+  releaseLastRepo = full;
 
   box.innerHTML = '<div class="loading"><span class="spinner"></span>正在获取 Releases…</div>';
 
   try {
     const r = await fetch('/api/releases?repo=' + encodeURIComponent(full), { cache: 'no-store' });
     const j = await r.json();
+    if (seq !== releaseLoadSeq) return;
     if (!j.ok) throw new Error(j.error || '获取失败');
     if (!Array.isArray(j.items) || !j.items.length) {
       box.innerHTML = `<div class="rel-empty">${esc(full)} 暂无公开的 Release</div>`;
@@ -1710,6 +1736,7 @@ async function loadReleases() {
       })
       .join('');
   } catch (e) {
+    if (seq !== releaseLoadSeq) return;
     box.innerHTML = `<div class="rel-empty">${esc(e.message)}</div>`;
   }
 }
@@ -1774,6 +1801,15 @@ $('#genBtn').addEventListener('click', () => generate());
 $('#linkInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') generate();
 });
+$('#linkInput').addEventListener('input', () => {
+  if (!relOn) return;
+  clearTimeout(releaseRenderTimer);
+  releaseRenderTimer = setTimeout(() => {
+    const full = repoFromInput();
+    if (!full || full === releaseLastRepo) return;
+    loadReleases();
+  }, 350);
+});
 $$('[data-sample]').forEach((b) =>
   b.addEventListener('click', () => {
     $('#linkInput').value = b.dataset.sample;
@@ -1782,15 +1818,20 @@ $$('[data-sample]').forEach((b) =>
 );
 
 /* ================= 镜像页 ================= */
+let searchRenderTimer = null;
 $('#searchInput').addEventListener('input', (e) => {
   S.query = e.target.value.trim().toLowerCase();
-  renderMirrors();
+  clearTimeout(searchRenderTimer);
+  searchRenderTimer = setTimeout(() => {
+    renderMirrors();
+  }, 120);
 });
 
 $$('#filters .filter').forEach((f) =>
   f.addEventListener('click', () => {
     S.filter = f.dataset.filter;
     $$('#filters .filter').forEach((x) => x.classList.toggle('active', x === f));
+    clearTimeout(searchRenderTimer);
     renderMirrors();
   })
 );
@@ -1804,6 +1845,7 @@ $('#sortBtn').addEventListener('click', () => {
   const i = modes.indexOf(S.sort);
   S.sort = modes[(i + 1) % modes.length];
   toast(SORT_LABEL[S.sort]);
+  clearTimeout(searchRenderTimer);
   renderMirrors();
 });
 
@@ -1846,6 +1888,7 @@ function parseRepo(raw) {
 
 let webMode = 'web';
 let currentRepo = '';
+let repoLoadSeq = 0;
 
 $$('#modeSeg .seg-btn').forEach((b) =>
   b.addEventListener('click', () => {
@@ -1860,6 +1903,7 @@ $$('#modeSeg .seg-btn').forEach((b) =>
 async function openRepo(raw) {
   const full = parseRepo(raw);
   if (!full) {
+    repoLoadSeq++;
     $('#repoState').hidden = false;
     $('#repoState').innerHTML = `<div class="err-box">请输入 <code>作者/仓库名</code>，例如 <code>jqlang/jq</code></div>`;
     return;
@@ -1872,6 +1916,7 @@ async function openRepo(raw) {
 
 /** 内嵌网页模式 */
 function loadWeb(full) {
+  const seq = ++repoLoadSeq;
   const target = 'https://github.com/' + full;
   const src = withDeviceId(proxyGuidePath(target));
 
@@ -1892,6 +1937,7 @@ function loadWeb(full) {
   // 先探一次，失败则自动降级到文件列表，避免用户对着空白 iframe
   deviceFetch(src + '&check=1', { cache: 'no-store' })
     .then(async (r) => {
+      if (seq !== repoLoadSeq) return null;
       if (r.status === 429) {
         // 限流提示已由 deviceFetch 弹出；暂停加载，不降级到文件模式
         $('#webFrame').src = 'about:blank';
@@ -1901,6 +1947,7 @@ function loadWeb(full) {
       return r.json();
     })
     .then((j) => {
+      if (seq !== repoLoadSeq) return;
       if (!j) return;
       if (j && j.ok) {
         via.innerHTML = `<i class="live-dot"></i>已转发 · ${j.via === 'direct' ? '直连 GitHub' : 'via ' + esc(j.via)}`;
@@ -1909,6 +1956,7 @@ function loadWeb(full) {
       }
     })
     .catch((e) => {
+      if (seq !== repoLoadSeq) return;
       toast('网页加速不可用，已切换文件模式');
       webMode = 'files';
       $$('#modeSeg .seg-btn').forEach((x) => x.classList.toggle('active', x.dataset.mode === 'files'));
@@ -1920,6 +1968,7 @@ function loadWeb(full) {
 
 /** 文件列表模式 */
 async function loadFiles(full, notice) {
+  const seq = ++repoLoadSeq;
   const box = $('#repoState');
   $('#webWrap').hidden = true;
   document.documentElement.classList.remove('web-mode');
@@ -1929,9 +1978,11 @@ async function loadFiles(full, notice) {
   try {
     const r = await fetch('/api/repo?repo=' + encodeURIComponent(full), { cache: 'no-store' });
     const j = await r.json();
+    if (seq !== repoLoadSeq) return;
     if (!j.ok) throw new Error(j.error || '读取失败');
     renderRepo(j.meta, j.tree);
   } catch (e) {
+    if (seq !== repoLoadSeq) return;
     box.innerHTML = `<div class="err-box">${esc(e.message)}<br><span style="opacity:.75;font-size:12px">可稍后重试，或换一个仓库试试。</span></div>`;
   }
 }
@@ -2253,6 +2304,8 @@ $('#reportInput').addEventListener('keydown', (e) => {
 let rankTab = 'week';
 const rankPage = { week: 1, all: 1, zh: 1 };
 const rankLoaded = { week: false, all: false, zh: false };
+let rankRequestController = null;
+let rankInFlight = null;
 const PAGE_SIZE = 10;
 
 const LANG_COLOR = {
@@ -2289,7 +2342,6 @@ async function loadRank(tab, page) {
 
   const p = Math.max(1, page || rankPage[tab] || 1);
   rankPage[tab] = p;
-  rankLoaded[tab] = true;
 
   const skeleton = () => Array.from({ length: 5 }, () => '<div class="skel" style="height:96px"></div>').join('');
 
@@ -2314,10 +2366,16 @@ async function loadRank(tab, page) {
     $('#rankPager').hidden = true;
   }
 
+  let controller = null;
   try {
     const qs = `type=${tab}&page=${p}&pageSize=${PAGE_SIZE}`;
-    const r = await fetch('/api/trending?' + qs, { cache: 'no-store' });
+    if (rankRequestController) rankRequestController.abort();
+    controller = new AbortController();
+    rankRequestController = controller;
+    rankInFlight = { tab, page: p };
+    const r = await fetch('/api/trending?' + qs, { cache: 'no-store', signal: controller.signal });
     const j = await r.json();
+    if (tab !== rankTab || p !== rankPage[tab]) return;
 
     if (!j || !j.ok) {
       if (!painted) {
@@ -2326,6 +2384,7 @@ async function loadRank(tab, page) {
       }
       return;
     }
+    rankLoaded[tab] = true;
 
     if (p === 1) {
       try {
@@ -2338,7 +2397,11 @@ async function loadRank(tab, page) {
     if (painted && sameRankSnapshot(cachedData, j.data)) return;
     renderRank(j.data, j, tab);
   } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    if (tab !== rankTab || p !== rankPage[tab]) return;
     if (!painted) listEl.innerHTML = `<div class="err-box"><b>网络异常</b><br>${esc(e.message)}</div>`;
+  } finally {
+    if (controller && rankRequestController === controller) rankInFlight = null;
   }
 }
 
@@ -2954,7 +3017,9 @@ if ($('#ncCopyIp')) {
 /* ================= 启动 ================= */
 bindContrib();
 loadState();
-setInterval(() => loadState(true), 20000);
+setInterval(() => {
+  if (document.visibilityState === 'visible') loadState(true);
+}, 20000);
 
 // 停留在检测页时定时刷新统计，让新增的检测数据能以增长动画呈现
 setInterval(() => {
@@ -2963,7 +3028,10 @@ setInterval(() => {
 
 // 页面重新可见时立即刷新
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') loadState(true);
+  if (document.visibilityState !== 'visible') return;
+  loadState(true);
+  const auto = $('#monAuto');
+  if (S.view === 'monitor' && (!auto || auto.checked)) loadMonitor();
 });
 
 
