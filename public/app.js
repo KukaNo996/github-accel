@@ -933,11 +933,18 @@ function render() {
   renderTools();
 
   const running = d.progress && d.progress.running;
-  $('#progressBar').hidden = !running;
   $('#refreshBtn').classList.toggle('spinning', !!running);
   $('#liveLabel').innerHTML = running
     ? '<i class="live-dot"></i><em>检测中…</em>'
     : '<i class="live-dot"></i><em>镜像实时监测</em>';
+
+  const total = running ? Math.max(Number(d.progress.total) || 0, 0) : 0;
+  const done = total ? Math.min(Math.max(Number(d.progress.done) || 0, 0), total) : 0;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const heroProgress = $('#heroProgress');
+  heroProgress.hidden = !total;
+  heroProgress.setAttribute('aria-valuenow', String(pct));
+  $('#heroProgressFill').style.width = pct + '%';
 
   if (running) {
     $('#heroSub').textContent = `正在检测 ${d.progress.done}/${d.progress.total} 个镜像…`;

@@ -101,7 +101,24 @@ function createApp(fetchImpl, options = {}) {
         return null;
       },
       removeAttribute() {},
-      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      classList: (() => {
+        const classes = new Set();
+        return {
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+          toggle: (c, force) => {
+            const on = force === undefined ? !classes.has(c) : !!force;
+            if (on) classes.add(c);
+            else classes.delete(c);
+            return on;
+          },
+          contains: (c) => classes.has(c),
+        };
+      })(),
+      setAttribute(name, value) {
+        this.attrs[name] = String(value);
+      },
+      attrs: {},
       closest() {
         return null;
       },
@@ -586,4 +603,46 @@ test('预检自身返回 429 时同样关闭新窗口并触发限流提示', asy
 test('公开加速链接源码不再预开 about:blank 再等异步预检导航', () => {
   const source = fs.readFileSync(appPath, 'utf8');
   assert.doesNotMatch(source, /window\.open\(\s*['"]about:blank['"]/);
+});
+
+test('镜像检测反馈不再使用全站横扫加载条', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  assert.doesNotMatch(html, /topbar-progress|id="progressBar"/, '顶栏不应挂载全站进度条');
+  assert.doesNotMatch(css, /topbar-progress|@keyframes slide\b/, '样式不应保留全站横扫动画');
+  assert.match(html, /id="heroProgress"[^>]*role="progressbar"/, '检测区内应提供可访问的局部进度');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/, '应保留减少动效兼容');
+});
+
+test('检测进行中只在 hero 内展示局部进度，结束后收起', async () => {
+  const state = {
+    stats: { active: 1, healthy: 1, total: 1, avgSpeedBps: 0, avgLatencyMs: 0, fast: 0, removed: 0 },
+    hosts: [],
+    progress: { running: true, done: 2, total: 5, phase: 'sharding' },
+  };
+  const app = createApp((url) => (url === '/api/state' ? jsonResponse(state) : jsonResponse({ ok: true })));
+
+  await app.api.loadState(true);
+  const progress = app.getElement('#heroProgress');
+  assert.strictEqual(progress.hidden, false);
+  assert.strictEqual(progress.attrs['aria-valuenow'], '40');
+  assert.strictEqual(app.getElement('#heroProgressFill').style.width, '40%');
+  assert.match(app.getElement('#heroSub').textContent, /正在检测 2\/5/);
+  assert.match(app.getElement('#liveLabel').innerHTML, /检测中…/);
+  assert.strictEqual(app.getElement('#refreshBtn').classList.contains('spinning'), true);
+
+  // 总数未知时保持局部进度收起，避免出现 NaN 或虚假进度
+  state.progress = { running: true, done: 0, total: 0, phase: 'sharding' };
+  await app.api.loadState(true);
+  assert.strictEqual(progress.hidden, true);
+  assert.strictEqual(app.getElement('#heroProgressFill').style.width, '0%');
+
+  state.progress = { running: false, done: 0, total: 0, phase: 'idle' };
+  await app.api.loadState(true);
+  assert.strictEqual(progress.hidden, true);
+  assert.strictEqual(progress.attrs['aria-valuenow'], '0');
+  assert.strictEqual(app.getElement('#heroProgressFill').style.width, '0%');
+  assert.match(app.getElement('#heroSub').textContent, /通过实测校验/);
+  assert.match(app.getElement('#liveLabel').innerHTML, /镜像实时监测/);
+  assert.strictEqual(app.getElement('#refreshBtn').classList.contains('spinning'), false);
 });

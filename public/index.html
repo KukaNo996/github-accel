@@ -56,7 +56,6 @@
       </button>
     </div>
   </div>
-  <div class="topbar-progress" id="progressBar" hidden><i></i></div>
   <div class="offline-bar" id="offlineBar" hidden><i></i>与服务器连接中断，正在自动重连…</div>
 </header>
 
@@ -71,6 +70,7 @@
       </div>
       <h1 class="hero-title"><span id="statActive">—</span> <small>个镜像可用</small></h1>
       <p class="hero-sub" id="heroSub">正在采集各镜像的响应与下载速度…</p>
+      <div class="hero-progress" id="heroProgress" hidden role="progressbar" aria-label="镜像检测进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="heroProgressFill"></i></div>
       <div class="hero-stats">
         <div class="hs"><b id="statSpeed">—</b><span>平均速度</span></div>
         <div class="hs"><b id="statLatency">—</b><span>平均延迟</span></div>
