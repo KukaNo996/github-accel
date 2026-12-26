@@ -28,14 +28,48 @@ function deferred() {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+function makePopup({ failWrite = false, failReplace = false } = {}) {
+  const win = {
+    opener: 'opener',
+    writes: [],
+    replaces: [],
+    states: [],
+    closed: false,
+    close() {
+      this.closed = true;
+    },
+  };
+  win.history = {
+    replaceState(state, title, url) {
+      win.states.push(url);
+    },
+  };
+  win.document = {
+    open() {},
+    write(html) {
+      if (failWrite) throw new Error('write blocked');
+      win.writes.push(html);
+    },
+    close() {},
+  };
+  win.location = {
+    replace(url) {
+      if (failReplace) throw new Error('navigation blocked');
+      win.replaces.push(url);
+    },
+  };
+  return win;
+}
+
 /**
  * 在最小 DOM/fetch/定时器桩中加载 public/app.js（剥离启动块），
  * 用于验证事件处理、请求去重与竞态保护的真实执行路径。
  */
-function createApp(fetchImpl) {
+function createApp(fetchImpl, options = {}) {
   const elements = new Map();
   const docListeners = {};
   const fetchCalls = [];
+  const openCalls = [];
   let timers = [];
   let timerId = 0;
 
@@ -67,7 +101,24 @@ function createApp(fetchImpl) {
         return null;
       },
       removeAttribute() {},
-      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      classList: (() => {
+        const classes = new Set();
+        return {
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+          toggle: (c, force) => {
+            const on = force === undefined ? !classes.has(c) : !!force;
+            if (on) classes.add(c);
+            else classes.delete(c);
+            return on;
+          },
+          contains: (c) => classes.has(c),
+        };
+      })(),
+      setAttribute(name, value) {
+        this.attrs[name] = String(value);
+      },
+      attrs: {},
       closest() {
         return null;
       },
@@ -99,6 +150,7 @@ function createApp(fetchImpl) {
       dataset: {},
       classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
       style: {},
+      getAttribute: (name) => (name === 'data-theme' ? options.theme || null : null),
     },
     body: makeElement('body'),
     querySelector(selector) {
@@ -163,7 +215,10 @@ function createApp(fetchImpl) {
   };
   ctx.window = {
     scrollTo() {},
-    open() {},
+    open(...args) {
+      openCalls.push(args);
+      return options.open ? options.open(...args) : null;
+    },
     matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
     addEventListener() {},
     navigator: ctx.navigator,
@@ -191,6 +246,7 @@ function createApp(fetchImpl) {
   loadState,
   loadRank,
   switchView,
+  openStationLink,
 };`;
 
   vm.runInContext(source, ctx, { filename: 'public/app.js' });
@@ -199,6 +255,7 @@ function createApp(fetchImpl) {
     api: ctx.__testApi,
     document,
     fetchCalls,
+    openCalls,
     getElement,
     emit(selector, type, event = {}) {
       const el = getElement(selector);
@@ -437,4 +494,155 @@ test('榜单切页会中止旧请求，迟到响应不会覆盖当前页', async
   await stale;
   assert.strictEqual(calls, 1);
   assert.doesNotMatch(app2.getElement('#rankList').innerHTML, /a\/stale-repo/);
+});
+
+test('点击站内加速链接同步写入加载过渡页并立即 replace 到绝对地址，不等预检', async () => {
+  const guard = deferred();
+  const fetchCalls = [];
+  const win = makePopup();
+  const app = createApp(
+    (url) => {
+      fetchCalls.push(url);
+      if (url === '/api/proxy/guard') return guard.promise;
+      return jsonResponse({ ok: true });
+    },
+    { open: () => win, theme: 'light' }
+  );
+
+  const pending = app.api.openStationLink('/proxy?u=https%3A%2F%2Fgithub.com%2Fjqlang%2Fjq');
+
+  // 同步阶段：新窗口已打开、加载态已写入、目标导航已启动，绝不等 /api/proxy/guard
+  assert.strictEqual(app.openCalls.length, 1, '点击后应同步打开新窗口');
+  const [openedUrl, target, features] = app.openCalls[0];
+  assert.strictEqual(openedUrl, '', '使用同源 about:blank 承载零请求加载态');
+  assert.strictEqual(target, '_blank');
+  assert.strictEqual(features, undefined, '需要保留窗口引用以在命中限流时关闭');
+  assert.strictEqual(win.writes.length, 1, '必须同步写入加载动画文档');
+  const html = win.writes[0];
+  assert.match(html, /data-theme="light"/, '过渡页应继承站点主题');
+  assert.match(html, /正在打开目标页面/);
+  assert.match(html, /@keyframes spin/);
+  assert.match(html, /prefers-reduced-motion:\s*reduce/);
+  assert.match(html, /Github Go加速导航/);
+  assert.doesNotMatch(html, /jqlang/, '过渡页不拼接用户可控地址，避免注入');
+  assert.strictEqual(win.opener, null, '新窗口必须立刻切断 opener');
+  assert.strictEqual(win.replaces.length, 1, '写完后立刻 replace，不额外等待');
+  assert.match(win.replaces[0], /^http:\/\/localhost\/proxy\?u=https%3A%2F%2Fgithub\.com%2Fjqlang%2Fjq&did=[a-f0-9]+$/);
+  assert.deepStrictEqual(win.states, win.replaces, '地址栏应提前同步成目标地址');
+  assert.strictEqual(win.closed, false);
+
+  await tick();
+  assert.ok(fetchCalls.includes('/api/proxy/guard'), '限流预检仍应并行发起');
+  guard.resolve(jsonResponse({ ok: true, allowed: true, blocked: false }));
+  await pending;
+  assert.strictEqual(app.openCalls.length, 1, '预检放行后不应再次打开窗口');
+  assert.strictEqual(win.replaces.length, 1, '预检放行后不应重复导航');
+  assert.strictEqual(app.pendingTimers().length, 0, '导航完成后 opener 不残留计时器');
+});
+
+test('加载过渡页写入或导航失败时兜底直达目标地址', async () => {
+  for (const fail of ['write', 'replace']) {
+    const first = makePopup({ failWrite: fail === 'write', failReplace: fail === 'replace' });
+    const fallback = makePopup();
+    let calls = 0;
+    const app = createApp(() => jsonResponse({ ok: true, allowed: true }), {
+      open: () => (++calls === 1 ? first : fallback),
+    });
+
+    await app.api.openStationLink('/proxy?u=https%3A%2F%2Fgithub.com%2Fjqlang%2Fjq');
+
+    assert.strictEqual(first.closed, true, `${fail} 失败时应关闭残窗`);
+    assert.strictEqual(app.openCalls.length, 2, `${fail} 失败时应兜底直达`);
+    assert.strictEqual(app.openCalls[1][1], '_blank');
+    assert.strictEqual(app.openCalls[1][2], 'noopener');
+    assert.match(app.openCalls[1][0], /^http:\/\/localhost\/proxy\?u=/);
+    assert.strictEqual(fallback.opener, null);
+  }
+});
+
+test('并行限流预检命中时关闭刚打开的窗口并弹出限流提示', async () => {
+  const win = makePopup();
+  const app = createApp(
+    () =>
+      jsonResponse({
+        ok: true,
+        allowed: false,
+        blocked: true,
+        code: 'DEVICE_BLOCKED',
+        retryAfterSec: 30,
+      }),
+    { open: () => win }
+  );
+  const mask = app.getElement('#rateLimitMask');
+  mask.hidden = true;
+
+  await app.api.openStationLink('/proxy?u=https%3A%2F%2Fgithub.com%2Fjqlang%2Fjq');
+
+  assert.strictEqual(app.openCalls.length, 1);
+  assert.strictEqual(win.writes.length, 1);
+  assert.match(win.replaces[0], /^http:\/\/localhost\/proxy\?u=/);
+  assert.strictEqual(win.opener, null);
+  assert.strictEqual(win.closed, true, '命中限流应关闭已打开的目标窗口');
+  assert.strictEqual(mask.hidden, false, '命中限流应弹出提示');
+});
+
+test('预检自身返回 429 时同样关闭新窗口并触发限流提示', async () => {
+  const win = makePopup();
+  const app = createApp(() => jsonResponse({ ok: false, error: '请求过于频繁' }, 429), {
+    open: () => win,
+  });
+  const mask = app.getElement('#rateLimitMask');
+  mask.hidden = true;
+
+  await app.api.openStationLink('/proxy?u=https%3A%2F%2Fgithub.com%2Fjqlang%2Fjq');
+
+  assert.strictEqual(win.closed, true);
+  assert.strictEqual(mask.hidden, false);
+});
+
+test('公开加速链接源码不再预开 about:blank 再等异步预检导航', () => {
+  const source = fs.readFileSync(appPath, 'utf8');
+  assert.doesNotMatch(source, /window\.open\(\s*['"]about:blank['"]/);
+});
+
+test('镜像检测反馈不再使用全站横扫加载条', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  assert.doesNotMatch(html, /topbar-progress|id="progressBar"/, '顶栏不应挂载全站进度条');
+  assert.doesNotMatch(css, /topbar-progress|@keyframes slide\b/, '样式不应保留全站横扫动画');
+  assert.match(html, /id="heroProgress"[^>]*role="progressbar"/, '检测区内应提供可访问的局部进度');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/, '应保留减少动效兼容');
+});
+
+test('检测进行中只在 hero 内展示局部进度，结束后收起', async () => {
+  const state = {
+    stats: { active: 1, healthy: 1, total: 1, avgSpeedBps: 0, avgLatencyMs: 0, fast: 0, removed: 0 },
+    hosts: [],
+    progress: { running: true, done: 2, total: 5, phase: 'sharding' },
+  };
+  const app = createApp((url) => (url === '/api/state' ? jsonResponse(state) : jsonResponse({ ok: true })));
+
+  await app.api.loadState(true);
+  const progress = app.getElement('#heroProgress');
+  assert.strictEqual(progress.hidden, false);
+  assert.strictEqual(progress.attrs['aria-valuenow'], '40');
+  assert.strictEqual(app.getElement('#heroProgressFill').style.width, '40%');
+  assert.match(app.getElement('#heroSub').textContent, /正在检测 2\/5/);
+  assert.match(app.getElement('#liveLabel').innerHTML, /检测中…/);
+  assert.strictEqual(app.getElement('#refreshBtn').classList.contains('spinning'), true);
+
+  // 总数未知时保持局部进度收起，避免出现 NaN 或虚假进度
+  state.progress = { running: true, done: 0, total: 0, phase: 'sharding' };
+  await app.api.loadState(true);
+  assert.strictEqual(progress.hidden, true);
+  assert.strictEqual(app.getElement('#heroProgressFill').style.width, '0%');
+
+  state.progress = { running: false, done: 0, total: 0, phase: 'idle' };
+  await app.api.loadState(true);
+  assert.strictEqual(progress.hidden, true);
+  assert.strictEqual(progress.attrs['aria-valuenow'], '0');
+  assert.strictEqual(app.getElement('#heroProgressFill').style.width, '0%');
+  assert.match(app.getElement('#heroSub').textContent, /通过实测校验/);
+  assert.match(app.getElement('#liveLabel').innerHTML, /镜像实时监测/);
+  assert.strictEqual(app.getElement('#refreshBtn').classList.contains('spinning'), false);
 });

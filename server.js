@@ -369,6 +369,12 @@ async function handleApi(req, res, url) {
     return sendJson(res, r.started ? 202 : 429, r);
   }
 
+  // 手动触发一次 AI 自动爬取（带并发保护与冷却）；也可由外部定时任务调用
+  if (route === '/api/crawl' && req.method === 'POST') {
+    const r = engine.manualCrawl();
+    return sendJson(res, r.started ? 202 : 429, r);
+  }
+
   // 已剔除镜像手动重新测试：每镜像每小时仅允许触发一次（服务端持久化冷却）
   if (route === '/api/host/retest' && req.method === 'POST') {
     const raw = await readBody(req, 2048);

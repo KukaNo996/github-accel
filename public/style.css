@@ -242,17 +242,6 @@ html[data-theme="light"] .topnav-btn.active { background: transparent; }
 html[data-theme="light"] .ico-moon { display: none; }
 html[data-theme="light"] .ico-sun { display: block; }
 
-.topbar-progress { height: 2px; background: transparent; overflow: hidden; }
-.topbar-progress i {
-  display: block; height: 100%; width: 35%;
-  background: linear-gradient(90deg, transparent, var(--accent), var(--accent-2), transparent);
-  animation: slide 1.3s infinite;
-}
-@keyframes slide {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(320%); }
-}
-
 /* 断线提示：服务重启或网络中断时显示，恢复后自动隐藏 */
 .offline-bar {
   display: flex;
@@ -330,6 +319,25 @@ html[data-theme="light"] .ico-sun { display: block; }
 .hero-title small { font-size: 14px; font-weight: 500; letter-spacing: 0; -webkit-text-fill-color: var(--muted); color: var(--muted); }
 
 .hero-sub { margin-top: 6px; font-size: 13px; color: var(--text-dim); }
+
+/* 检测进度：仅在 hero 检测区内以静态细线展示已覆盖比例，不做全站横扫动画 */
+.hero-progress {
+  margin-top: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.hero-progress[hidden] { display: none; }
+.hero-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--ok);
+  opacity: 0.75;
+  transition: width 0.3s ease;
+}
 
 .hero-stats {
   margin-top: 16px;
