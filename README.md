@@ -12,6 +12,13 @@ cd github-accel
 
 默认地址 <http://localhost:12339/>。首次启动会用仓库内 `seed/` 的基线数据初始化，随后自动开始测速。
 
+## 在线访问
+
+- **主站**：[https://github-accel.orkestr.run/](https://github-accel.orkestr.run/)
+- **备用站**：[https://github-go.wispbyte.app/](https://github-go.wispbyte.app/)
+
+两个地址均为同一项目的线上部署，优先访问主站；主站不可用时可使用备用站。线上实例不保证长期可用。
+
 ---
 
 ## 特性
