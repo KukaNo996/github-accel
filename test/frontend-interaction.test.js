@@ -247,6 +247,7 @@ function createApp(fetchImpl, options = {}) {
   loadRank,
   switchView,
   openStationLink,
+  markCurrentSite,
 };`;
 
   vm.runInContext(source, ctx, { filename: 'public/app.js' });
@@ -645,4 +646,71 @@ test('检测进行中只在 hero 内展示局部进度，结束后收起', async
   assert.match(app.getElement('#heroSub').textContent, /通过实测校验/);
   assert.match(app.getElement('#liveLabel').innerHTML, /镜像实时监测/);
   assert.strictEqual(app.getElement('#refreshBtn').classList.contains('spinning'), false);
+});
+
+test('页脚静态提供主站与备用站入口，不依赖 JS 且新标签页安全打开', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  const footer = html.slice(html.indexOf('<footer class="site-foot">'), html.indexOf('</footer>'));
+  assert.match(footer, /class="sf-sites"[^>]*aria-label="站点入口"/);
+
+  for (const [site, href, label] of [
+    ['primary', 'https://github-accel.orkestr.run/', '主站'],
+    ['backup', 'https://github-go.wispbyte.app/', '备用站'],
+  ]) {
+    const re = new RegExp(
+      `<a class="sf-site-link" data-site="${site}" href="${href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"` +
+        ` target="_blank" rel="noopener">${label}<span class="sf-site-current" hidden> · 当前</span></a>`
+    );
+    assert.match(footer, re, `${label}入口应为静态链接、新标签页打开并带 rel="noopener"`);
+  }
+  assert.doesNotMatch(footer, /onclick=/, '入口不应依赖内联脚本');
+  assert.match(css, /\.sf-site-link\.is-current/, '当前站点应有轻量高亮样式');
+  assert.match(css, /@media \(max-width: 640px\)/, '页脚应保留响应式布局');
+});
+
+test('按 location.hostname 仅标注当前所在站点，其他域名不误标', () => {
+  const app = createApp(() => jsonResponse({ ok: true }));
+  const makeSiteLink = (site) => {
+    const badge = { hidden: true };
+    const attrs = {};
+    const classes = new Set();
+    return {
+      dataset: { site },
+      badge,
+      attrs,
+      classList: {
+        toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => { attrs[k] = v; },
+      removeAttribute: (k) => { delete attrs[k]; },
+      querySelector: (sel) => (sel === '.sf-site-current' ? badge : null),
+    };
+  };
+  const primary = makeSiteLink('primary');
+  const backup = makeSiteLink('backup');
+  app.document.querySelectorAll = (sel) => (sel === '[data-site]' ? [primary, backup] : []);
+
+  app.api.markCurrentSite('github-accel.orkestr.run');
+  assert.strictEqual(primary.classList.contains('is-current'), true);
+  assert.strictEqual(primary.badge.hidden, false);
+  assert.strictEqual(primary.attrs['aria-current'], 'page');
+  assert.strictEqual(backup.classList.contains('is-current'), false);
+  assert.strictEqual(backup.badge.hidden, true);
+  assert.strictEqual(backup.attrs['aria-current'], undefined);
+
+  app.api.markCurrentSite('GITHUB-GO.WISPBYTE.APP');
+  assert.strictEqual(primary.classList.contains('is-current'), false);
+  assert.strictEqual(primary.badge.hidden, true);
+  assert.strictEqual(primary.attrs['aria-current'], undefined);
+  assert.strictEqual(backup.classList.contains('is-current'), true);
+  assert.strictEqual(backup.badge.hidden, false);
+  assert.strictEqual(backup.attrs['aria-current'], 'page');
+
+  app.api.markCurrentSite('localhost');
+  assert.strictEqual(primary.classList.contains('is-current'), false);
+  assert.strictEqual(backup.classList.contains('is-current'), false);
+  assert.strictEqual(primary.badge.hidden, true);
+  assert.strictEqual(backup.badge.hidden, true);
 });

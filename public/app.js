@@ -3075,7 +3075,25 @@ if ($('#ncCopyIp')) {
   });
 }
 
+/* ================= 站点入口：按当前域名标注所在站点 ================= */
+const SITE_HOSTS = {
+  primary: 'github-accel.orkestr.run',
+  backup: 'github-go.wispbyte.app',
+};
+function markCurrentSite(host = String(location.hostname || '').toLowerCase()) {
+  host = String(host || '').toLowerCase();
+  $$('[data-site]').forEach((link) => {
+    const isCurrent = SITE_HOSTS[link.dataset.site] === host;
+    link.classList.toggle('is-current', isCurrent);
+    const badge = link.querySelector('.sf-site-current');
+    if (badge) badge.hidden = !isCurrent;
+    if (isCurrent) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+}
+
 /* ================= 启动 ================= */
+markCurrentSite();
 bindContrib();
 loadState();
 setInterval(() => {
