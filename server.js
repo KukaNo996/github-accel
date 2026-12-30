@@ -722,15 +722,20 @@ async function handleApi(req, res, url) {
       if (url.searchParams.get('check')) {
         return sendJson(res, 200, { ok: true, via: page.host, target: u, cached: page.cached });
       }
-      const body = Buffer.from(page.html, 'utf8');
+      const body = Buffer.isBuffer(page.body) ? page.body : Buffer.from(page.html || '', 'utf8');
+      const isHtml = !page.passthrough;
       res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Type': isHtml ? 'text/html; charset=utf-8' : page.contentType || 'application/octet-stream',
         'Content-Length': body.length,
         'Cache-Control': 'no-store',
-        'X-Frame-Options': 'SAMEORIGIN',
-        // 允许 https 图片/样式/字体（GitHub 静态资源在 github.githubassets.com），
-        // 但仍禁止脚本执行，避免代理页变成 XSS 载体。
-        'Content-Security-Policy': proxyRouter.WEB_CSP,
+        ...(isHtml
+          ? {
+              'X-Frame-Options': 'SAMEORIGIN',
+              // 允许 https 图片/样式/字体（GitHub 静态资源在 github.githubassets.com），
+              // 但仍禁止脚本执行，避免代理页变成 XSS 载体。
+              'Content-Security-Policy': proxyRouter.WEB_CSP,
+            }
+          : {}),
         'X-Proxy-Host': page.host,
         'X-Proxy-Attempts': String(page.attempts),
         'X-Proxy-Cache': page.cached ? 'hit' : 'miss',

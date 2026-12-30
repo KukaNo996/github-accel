@@ -2548,6 +2548,19 @@ function renderRank(d, meta, tab, animate = true) {
   }
 }
 
+// 热榜条目的仓库名与「打开」按钮都是站内 /proxy 新标签跳转；统一走 openStationLink
+// 复用加载过渡态、限流预检、opener 隔离与失败兜底，避免 /proxy 抓取期间新标签白屏。
+// 鼠标左键与键盘 Enter 均会派发 click；修饰键/中键与外链保留浏览器原生行为。
+$('#rankList').addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target && e.target.closest && e.target.closest('a.r-name, a.r-open');
+  if (!a) return;
+  const href = a.getAttribute('href');
+  if (!href || !isStationAccelUrl(href)) return;
+  e.preventDefault();
+  openStationLink(href);
+});
+
 $$('#rankSeg .seg-btn').forEach((b) =>
   b.addEventListener('click', () => {
     rankTab = b.dataset.rank;

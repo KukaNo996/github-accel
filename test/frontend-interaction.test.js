@@ -143,6 +143,7 @@ function createApp(fetchImpl, options = {}) {
     if (!elements.has(selector)) elements.set(selector, makeElement(selector));
     return elements.get(selector);
   }
+  for (const [selector, el] of Object.entries(options.elements || {})) elements.set(selector, el);
 
   const document = {
     visibilityState: 'visible',
@@ -713,4 +714,126 @@ test('按 location.hostname 仅标注当前所在站点，其他域名不误标'
   assert.strictEqual(backup.classList.contains('is-current'), false);
   assert.strictEqual(primary.badge.hidden, true);
   assert.strictEqual(backup.badge.hidden, true);
+});
+
+const RANK_HREF = '/proxy?u=' + encodeURIComponent('https://github.com/jqlang/jq');
+
+function makeRankAnchor(href = RANK_HREF) {
+  const a = {
+    getAttribute: (name) => (name === 'href' ? href : null),
+    closest: (sel) => (sel === 'a.r-name, a.r-open' ? a : null),
+  };
+  return a;
+}
+
+function makeRankApp(fetchImpl, openImpl) {
+  const rankList = {
+    _listeners: {},
+    addEventListener(type, fn) {
+      (this._listeners[type] ||= []).push(fn);
+    },
+    emitClick(event = {}) {
+      let prevented = false;
+      const e = {
+        button: 0,
+        detail: 1,
+        defaultPrevented: false,
+        preventDefault() {
+          prevented = true;
+          e.defaultPrevented = true;
+        },
+        ...event,
+      };
+      for (const fn of this._listeners.click || []) fn(e);
+      return { event: e, prevented };
+    },
+  };
+  const app = createApp(fetchImpl || (() => jsonResponse({ ok: true, allowed: true })), {
+    elements: { '#rankList': rankList },
+    open: openImpl || (() => makePopup()),
+    theme: 'light',
+  });
+  return { app, rankList };
+}
+
+test('热榜仓库名与打开按钮点击复用加载过渡，同步打开并直达 /proxy 目标', async () => {
+  const guard = deferred();
+  const win = makePopup();
+  const { app, rankList } = makeRankApp(
+    (url) => (url === '/api/proxy/guard' ? guard.promise : jsonResponse({ ok: true })),
+    () => win
+  );
+  const anchor = makeRankAnchor();
+  const nestedChild = { closest: (sel) => (sel === 'a.r-name, a.r-open' ? anchor : null) };
+
+  const first = rankList.emitClick({ target: anchor });
+  assert.strictEqual(first.prevented, true, '仓库名点击应拦截原生跳转以展示加载态');
+  assert.strictEqual(app.openCalls.length, 1);
+  assert.strictEqual(app.openCalls[0][0], '');
+  assert.strictEqual(app.openCalls[0][1], '_blank');
+  assert.strictEqual(win.writes.length, 1);
+  assert.match(win.writes[0], /正在打开目标页面/);
+  assert.match(win.writes[0], /data-theme="light"/);
+  assert.match(win.writes[0], /prefers-reduced-motion:\s*reduce/);
+  assert.match(win.replaces[0], /^http:\/\/localhost\/proxy\?u=https%3A%2F%2Fgithub\.com%2Fjqlang%2Fjq&did=[a-f0-9]+$/);
+  assert.deepStrictEqual(win.states, win.replaces, '地址栏应提前同步为目标地址');
+  assert.strictEqual(win.opener, null);
+
+  // 「打开」按钮内嵌子节点点击同样命中
+  const second = rankList.emitClick({ target: nestedChild });
+  assert.strictEqual(second.prevented, true);
+  assert.strictEqual(app.openCalls.length, 2);
+  assert.strictEqual(win.writes.length, 2);
+  assert.strictEqual(win.replaces.length, 2);
+  assert.strictEqual(win.opener, null);
+
+  await tick();
+  guard.resolve(jsonResponse({ ok: true, allowed: true }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(win.closed, false, '预检放行后不应关闭窗口');
+  assert.strictEqual(win.replaces.length, 2, '不应重复导航');
+});
+
+test('热榜键盘激活与左键等价，修饰键、中键与外链保留原生跳转', () => {
+  const win = makePopup();
+  const { app, rankList } = makeRankApp(() => jsonResponse({ ok: true, allowed: true }), () => win);
+  const anchor = makeRankAnchor();
+  const external = makeRankAnchor('https://github.com/jqlang/jq');
+
+  // 键盘 Enter 在 <a> 上派发的 click：button=0、detail=0
+  assert.strictEqual(rankList.emitClick({ target: anchor, button: 0, detail: 0 }).prevented, true);
+  assert.strictEqual(win.replaces.length, 1);
+
+  for (const mods of [
+    { button: 1 },
+    { ctrlKey: true },
+    { metaKey: true },
+    { shiftKey: true },
+    { altKey: true },
+    { target: external },
+    { target: { closest: () => null } },
+    { target: anchor, defaultPrevented: true },
+  ]) {
+    const r = rankList.emitClick({ target: anchor, ...mods });
+    assert.strictEqual(r.prevented, false, '修饰键/中键/外链不应被拦截');
+  }
+  assert.strictEqual(app.openCalls.length, 1, '原生跳转不应额外开窗口');
+});
+
+test('热榜条目命中限流时关闭新窗口并在原页弹出提示', async () => {
+  const win = makePopup();
+  const { app, rankList } = makeRankApp(
+    () => jsonResponse({ ok: true, allowed: false, blocked: true, code: 'DEVICE_BLOCKED', retryAfterSec: 30 }),
+    () => win
+  );
+  const mask = app.getElement('#rateLimitMask');
+  mask.hidden = true;
+
+  rankList.emitClick({ target: makeRankAnchor() });
+  assert.strictEqual(win.writes.length, 1, '点击后先同步展示加载态');
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.strictEqual(win.closed, true, '命中限流应关闭新窗口');
+  assert.strictEqual(mask.hidden, false, '命中限流应弹出提示');
+  assert.strictEqual(app.openCalls.length, 1);
 });
